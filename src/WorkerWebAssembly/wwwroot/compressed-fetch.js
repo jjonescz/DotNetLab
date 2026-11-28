@@ -71,17 +71,20 @@ async function verifyIntegrity(data, integrity) {
         return;
     }
 
-    for (const value of integrity.split(/\s+/)) {
-        const match = /^(sha256|sha384|sha512)-(.+)$/.exec(value);
-        if (match === null) {
+    const algorithms = [
+        ['sha512', 'SHA-512'],
+        ['sha384', 'SHA-384'],
+        ['sha256', 'SHA-256'],
+    ];
+    for (const [prefix, algorithm] of algorithms) {
+        const hashes = integrity
+            .split(/\s+/)
+            .filter(value => value.startsWith(prefix + '-'))
+            .map(value => value.slice(prefix.length + 1));
+        if (hashes.length === 0) {
             continue;
         }
 
-        const algorithm = {
-            sha256: 'SHA-256',
-            sha384: 'SHA-384',
-            sha512: 'SHA-512',
-        }[match[1]];
         const digest = await crypto.subtle.digest(algorithm, data);
         const bytes = new Uint8Array(digest);
         let binary = '';
@@ -89,9 +92,12 @@ async function verifyIntegrity(data, integrity) {
             binary += String.fromCharCode(byte);
         }
 
-        if (btoa(binary) === match[2]) {
+        const encodedDigest = btoa(binary);
+        if (hashes.includes(encodedDigest)) {
             return;
         }
+
+        throw new Error('Decompressed WASM integrity check failed.');
     }
 
     throw new Error('Decompressed WASM integrity check failed.');
