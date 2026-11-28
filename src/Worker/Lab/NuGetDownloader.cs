@@ -760,42 +760,25 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
     }
 
     /// <summary>
-    /// Downloads the nupkg from the source it was resolved from and if that fails, tries the same package identity from other sources.
+    /// Downloads the nupkg from the source it was resolved from.
     /// </summary>
     private async Task<Stream> DownloadNupkgAsync(SourcePackageDependencyInfo dep)
     {
-        var otherRepositories = (await GetRepositoriesAsync())
-            .Where(r => !string.Equals(r.PackageSource.Source, dep.Source!.PackageSource.Source, StringComparison.OrdinalIgnoreCase));
-
-        List<Exception>? exceptions = null;
-        foreach (var repository in otherRepositories.Prepend(dep.Source!))
+        var stream = new MemoryStream();
+        var findPackageById = await dep.Source!.GetResourceAsync<FindPackageByIdResource>();
+        if (!await findPackageById!.CopyNupkgToStreamAsync(
+            dep.Id,
+            dep.Version,
+            stream,
+            cacheContext,
+            NullLogger.Instance,
+            CancellationToken.None))
         {
-            try
-            {
-                var stream = new MemoryStream();
-                var findPackageById = await repository.GetResourceAsync<FindPackageByIdResource>();
-                if (await findPackageById!.CopyNupkgToStreamAsync(
-                    dep.Id,
-                    dep.Version,
-                    stream,
-                    cacheContext,
-                    NullLogger.Instance,
-                    CancellationToken.None))
-                {
-                    return stream;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogSourceFailure(repository, ex, $"download package '{dep.Id}@{dep.Version}'");
-                (exceptions ??= []).Add(ex);
-            }
+            throw new InvalidOperationException(
+                $"Failed to download package '{dep.Id}@{dep.Version}' from '{dep.Source.PackageSource.Source}'.");
         }
 
-        var message = $"Failed to download package '{dep.Id}@{dep.Version}' from any source.";
-        throw exceptions is null
-            ? new InvalidOperationException(message)
-            : new AggregateException(message, exceptions);
+        return stream;
     }
 
     public async Task<PackageDependency?> TryResolveCompilerAsync(
