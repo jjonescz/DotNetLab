@@ -128,7 +128,8 @@ jobs:
             --arg release_tag "$RELEASE_TAG" \
             --arg version "$VERSION" \
             --argjson version_code "$VERSION_CODE" \
-            '{commit_sha, release_tag, version, version_code}' \
+            '{commit_sha: $commit_sha, release_tag: $release_tag,
+              version: $version, version_code: $version_code}' \
             > artifacts/publish/Android/staging/metadata.json
 
       - name: Upload artifacts
