@@ -44,16 +44,22 @@ globalThis.fetch = async function (input, init) {
         throw new Error('Compressed WASM response has no body.');
     }
 
-    const decompressed = await new Response(
-        response.body.pipeThrough(new DecompressionStream('gzip'))
-    ).arrayBuffer();
-    await verifyIntegrity(decompressed, request.integrity);
+    const responseBytes = new Uint8Array(await response.arrayBuffer());
+    const isGzip = responseBytes.length >= 2 &&
+        responseBytes[0] === 0x1f &&
+        responseBytes[1] === 0x8b;
+    const wasmBytes = isGzip
+        ? await new Response(
+            new Blob([responseBytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+        ).arrayBuffer()
+        : responseBytes.buffer;
+    await verifyIntegrity(wasmBytes, request.integrity);
 
     const headers = new Headers(response.headers);
     headers.delete('content-encoding');
     headers.delete('content-length');
     headers.set('content-type', 'application/wasm');
-    return new Response(decompressed, {
+    return new Response(wasmBytes, {
         headers,
         status: response.status,
         statusText: response.statusText,
