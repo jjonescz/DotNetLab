@@ -855,7 +855,7 @@ internal sealed class NuGetDownloadablePackageResult
             using var zipReader = await readerFactory();
             return await action(zipReader, zipDirectory);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             rangeRequestsFailed = true;
             Logger.LogWarning("Cannot read package '{PackageId}@{Version}' using range requests from '{Url}', falling back to full download: {Message}",
