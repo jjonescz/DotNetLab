@@ -10,7 +10,7 @@ permissions:
   deployments: write
 
 concurrency:
-  group: production-release
+  group: google-play-me.janjones.dotnetlab
   cancel-in-progress: false
 
 jobs:

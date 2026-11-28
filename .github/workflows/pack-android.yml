@@ -18,6 +18,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: google-play-me.janjones.dotnetlab
+  cancel-in-progress: false
+
 jobs:
   staging:
     runs-on: ubuntu-latest
