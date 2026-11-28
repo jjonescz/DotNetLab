@@ -6,6 +6,8 @@ globalThis.fetch = async function (input, init) {
     const url = new URL(request.url);
 
     if (request.method !== 'GET' ||
+        url.origin !== globalThis.location?.origin ||
+        !url.pathname.startsWith('/_framework/') ||
         !url.pathname.endsWith('.wasm')) {
         return originalFetch(request);
     }
