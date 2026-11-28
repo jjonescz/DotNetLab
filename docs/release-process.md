@@ -19,7 +19,8 @@ so the exact staging builds that were tested are promoted rather than rebuilt.
 The repository administrator needs to configure:
 
 1. Cloudflare Pages for direct upload.
-   Disable Git-connected automatic builds, with `main` as the project's production branch.
+   Disable Git-connected automatic builds.
+   Set `main` as the project's production branch.
 2. A GitHub `staging` environment restricted to `main`.
    Store the staging secrets:
    - `CLOUDFLARE_API_TOKEN`
@@ -42,6 +43,6 @@ The repository administrator needs to configure:
    - `STORE_CLIENT_SECRET`
 
 The Cloudflare tokens require Cloudflare Pages edit access.
-Use separate Cloudflare and Google Play credentials for staging and production where possible.
+Use separate credentials for staging and production where possible.
 The Android production credential needs permission to assign an existing internal version to the production track;
 the staging credential only needs permission to release to testing tracks.
