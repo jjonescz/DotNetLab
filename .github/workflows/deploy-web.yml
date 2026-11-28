@@ -9,14 +9,17 @@ permissions:
   actions: read
   contents: read
   deployments: write
+  pull-requests: read
 
 jobs:
   deploy:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.head_branch == 'main' ||
-       startsWith(github.event.workflow_run.head_branch, 'features/') ||
-       github.event.workflow_run.pull_requests[0] != null)
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.head_branch == 'main' ||
+         startsWith(github.event.workflow_run.head_branch, 'features/'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -32,24 +35,53 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Select deployment branch
+      - name: Resolve deployment branch
         id: deployment
-        env:
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          PULL_REQUEST_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-        shell: bash
-        run: |
-          if [ -n "$PULL_REQUEST_NUMBER" ]; then
-            branch="pr-$PULL_REQUEST_NUMBER"
-          elif [ "$HEAD_BRANCH" = "main" ]; then
-            branch="staging"
-          elif [[ "$HEAD_BRANCH" == features/* ]]; then
-            branch="$HEAD_BRANCH"
-          else
-            echo "The completed build is not deployable." >&2
-            exit 1
-          fi
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+
+            if (run.event === "push") {
+              if (run.head_repository.full_name !== repository) {
+                throw new Error("A push run did not originate from this repository.");
+              }
+
+              if (run.head_branch === "main") {
+                core.setOutput("branch", "staging");
+              } else if (run.head_branch.startsWith("features/")) {
+                core.setOutput("branch", run.head_branch);
+              } else {
+                throw new Error(`Push branch '${run.head_branch}' is not deployable.`);
+              }
+              return;
+            }
+
+            if (run.event !== "pull_request") {
+              throw new Error(`Workflow event '${run.event}' is not deployable.`);
+            }
+
+            const headOwner = run.head_repository.full_name.split("/")[0];
+            const pullRequests = await github.paginate(
+              github.rest.pulls.list,
+              {
+                ...context.repo,
+                state: "open",
+                head: `${headOwner}:${run.head_branch}`,
+                per_page: 100,
+              },
+            );
+            const matches = pullRequests.filter(pullRequest =>
+              pullRequest.head.sha === run.head_sha &&
+              pullRequest.head.repo?.full_name === run.head_repository.full_name);
+
+            if (matches.length !== 1) {
+              throw new Error(
+                `Expected one open pull request for ${run.head_repository.full_name}:${run.head_branch} at ${run.head_sha}, found ${matches.length}.`);
+            }
+
+            core.setOutput("branch", `pr-${matches[0].number}`);
 
       - name: Deploy to Cloudflare Pages
         id: deploy
