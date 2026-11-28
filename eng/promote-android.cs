@@ -2,6 +2,7 @@
 
 #:property PublishAot=false
 
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -58,6 +59,35 @@ client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bear
 
 var edit = await sendAsync(client, HttpMethod.Post, $"/applications/{packageName}/edits", new JsonObject());
 var editId = requiredString(edit, "id");
+
+var productionTrack = await sendAsync(
+    client,
+    HttpMethod.Get,
+    $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}/tracks/production",
+    body: null);
+var existingRelease = productionTrack["releases"]?.AsArray()
+    .OfType<JsonObject>()
+    .FirstOrDefault(release =>
+    {
+        var status = release["status"]?.GetValue<string>();
+        return (string.Equals(status, "completed", StringComparison.Ordinal) ||
+                string.Equals(status, "inProgress", StringComparison.Ordinal)) &&
+            release["versionCodes"]?.AsArray()
+                .Select(value => value?.GetValue<string>())
+                .Contains(versionCode.ToString(CultureInfo.InvariantCulture), StringComparer.Ordinal) == true;
+    });
+if (existingRelease is not null)
+{
+    Console.WriteLine(
+        $"Android version code {versionCode} for {releaseTag} is already submitted with status " +
+        $"'{existingRelease["status"]?.GetValue<string>()}'; nothing to promote.");
+    await sendAsync(
+        client,
+        HttpMethod.Delete,
+        $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}",
+        body: null);
+    return 0;
+}
 
 Console.WriteLine($"Promoting Android version code {versionCode} for {releaseTag} to production.");
 await sendAsync(
