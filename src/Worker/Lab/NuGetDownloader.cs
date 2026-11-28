@@ -118,14 +118,14 @@ internal static class NuGetUtil
                 var bytes = await reader.ReadFileDataAsync(zipDirectory, entry);
 
                 Func<Task<ImmutableArray<byte>>>? documentationLoader = null;
-                string? documentationPath;
-                if (entries?.ContainsKey(documentationPath = Path.ChangeExtension(entry.GetName(), ".xml")) == true)
+                string? documentationPath = Path.ChangeExtension(entry.GetName(), ".xml");
+                if (entries?.TryGetValue(documentationPath, out var documentationEntry) == true)
                 {
                     documentationLoader = readDocumentationAsync == null
                         ? null
                         : new Func<Task<ImmutableArray<byte>>>(async () =>
                             ImmutableCollectionsMarshal.AsImmutableArray(
-                                await readDocumentationAsync(documentationPath)))
+                                await readDocumentationAsync(documentationEntry.GetName())))
                             // On failure, we return an empty doc which roslyn caches,
                             // hence we can memoize even failures (retries would not be useful).
                             .Memoize();

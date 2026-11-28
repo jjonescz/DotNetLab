@@ -152,6 +152,35 @@ public sealed class NuGetDownloaderTests
     }
 
     [TestMethod]
+    public async Task PassesActualDocumentationEntryNameToLoader()
+    {
+        var package = new MemoryStream();
+        using (var archive = new ZipArchive(package, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            AddEntry(archive, "lib/net11.0/Test.dll", "assembly");
+            AddEntry(archive, "lib/net11.0/Test.XML", "documentation");
+        }
+
+        package.Position = 0;
+        using var reader = new ZipDirectoryReader(package, leaveOpen: true);
+        var directory = await reader.ReadAsync();
+        string? actualPath = null;
+        var assemblies = await NuGetUtil.GetAssembliesFromNupkgAsync(
+            reader,
+            directory,
+            new SingleLevelNuGetDllFilter("lib", 2),
+            "Test@1.0.0",
+            path =>
+            {
+                actualPath = path;
+                return Task.FromResult(Encoding.UTF8.GetBytes("documentation"));
+            });
+
+        await assemblies.Single().DocumentationLoader!();
+        actualPath.Should().Be("lib/net11.0/Test.XML");
+    }
+
+    [TestMethod]
     public async Task MemoizesSuccessfulDocumentationLoad()
     {
         var package = new MemoryStream();
