@@ -87,6 +87,15 @@ Debug.Assert(parseExitCode == 0);
 
 // Find out the version and release notes.
 var release = getGitHubRelease(releaseTag, useDraftRelease);
+if (useDraftRelease && Environment.GetEnvironmentVariable("GITHUB_SHA") is { Length: > 0 } buildCommitHash)
+{
+    release = release with
+    {
+        CommitHash = buildCommitHash,
+        Summary = getReleaseSummary(buildCommitHash),
+    };
+}
+
 var releaseNotes = getStoreReleaseNotes(
     release.TagName,
     release.Summary,
