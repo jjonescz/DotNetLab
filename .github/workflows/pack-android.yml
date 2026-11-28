@@ -1,6 +1,6 @@
-# Builds and deploys to Google Play internal testing track.
+# Builds and deploys main to the Google Play internal testing track.
 #
-# Required repository secrets:
+# Required staging environment secrets:
 #   KEYSTORE_BASE64          - Base64-encoded keystore
 #                              [Convert]::ToBase64String([IO.File]::ReadAllBytes("dotnetlab.keystore"))
 #   KEYSTORE_PASSWORD        - Keystore and key password
@@ -12,20 +12,18 @@ name: Pack Android
 
 on:
   workflow_dispatch:
-    inputs:
-      version_code_offset:
-        description: Extra value to add to the Android version code
-        required: false
-        default: '0'
-        type: number
+  push:
+    branches: [ main ]
 
 jobs:
-  release:
+  staging:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment:
+      name: staging
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
@@ -46,8 +44,12 @@ jobs:
 
       - name: Get release notes
         id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          notes=$(dotnet run --file eng/pack-desktop.cs -- --print-release-notes)
+          notes=$(dotnet run --file eng/pack-desktop.cs -- --print-release-notes --use-draft-release)
           first_line="${notes%%$'\n'*}"
           if [[ "$first_line" != v*:* ]]; then
             echo "Could not determine release version from notes." >&2
@@ -55,24 +57,20 @@ jobs:
           fi
           version="${first_line%%:*}"
           version="${version#v}"
-          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)([-+].*)?$ ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$ ]]; then
             echo "Could not convert release version '$version' to Android version code." >&2
             exit 1
           fi
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          patch="${BASH_REMATCH[3]}"
-          if (( 10#$minor >= 1000 || 10#$patch >= 1000 )); then
-            echo "Cannot convert release version '$version' to Android version code because minor and patch must be below 1000." >&2
+          if [[ ! "$RUN_NUMBER" =~ ^[0-9]+$ ]] || (( 10#$RUN_NUMBER < 1 )); then
+            echo "GitHub run number '$RUN_NUMBER' must be a positive integer." >&2
             exit 1
           fi
-          base_version_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
-          version_code_offset="${VERSION_CODE_OFFSET:-0}"
-          if [[ ! "$version_code_offset" =~ ^[0-9]+$ ]]; then
-            echo "Version code offset must be a non-negative integer." >&2
+          if [[ ! "$RUN_ATTEMPT" =~ ^[0-9]+$ ]] ||
+              (( 10#$RUN_ATTEMPT < 1 || 10#$RUN_ATTEMPT > 99 )); then
+            echo "GitHub run attempt '$RUN_ATTEMPT' must be between 1 and 99." >&2
             exit 1
           fi
-          version_code=$((base_version_code + 10#$version_code_offset))
+          version_code=$((100000000 + 10#$RUN_NUMBER * 100 + 10#$RUN_ATTEMPT))
           if (( version_code <= 0 || version_code > 2100000000 )); then
             echo "Android version code '$version_code' is outside the allowed Play Store range." >&2
             exit 1
@@ -83,12 +81,10 @@ jobs:
           cat release-notes/whatsnew-en-US
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION_CODE_OFFSET: ${{ inputs.version_code_offset }}
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Ensure public commit hash
-        run: dotnet run --file eng/pack-desktop.cs -- --ensure-public-commit-hash-only
+        run: dotnet run --file eng/pack-desktop.cs -- --ensure-public-commit-hash-only --use-draft-release
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -119,10 +115,27 @@ jobs:
           whatsNewDirectory: release-notes
           tracks: internal
 
+      - name: Record staging metadata
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.notes.outputs.tag }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          VERSION_CODE: ${{ steps.notes.outputs.version_code }}
+        run: |
+          mkdir -p artifacts/publish/Android/staging
+          jq -n \
+            --arg commit_sha "$COMMIT_SHA" \
+            --arg release_tag "$RELEASE_TAG" \
+            --arg version "$VERSION" \
+            --argjson version_code "$VERSION_CODE" \
+            '{commit_sha, release_tag, version, version_code}' \
+            > artifacts/publish/Android/staging/metadata.json
+
       - name: Upload artifacts
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: artifacts
+          name: android-staging
           path: |
             artifacts/publish/Android/**
+          if-no-files-found: error

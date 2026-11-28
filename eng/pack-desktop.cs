@@ -10,33 +10,44 @@ using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 const string publicRepo = "jjonescz/DotNetLab";
-const string draftReleaseNotesMode = "draft";
 
 var printReleaseNotesOnly = false;
-var releaseNotesMode = (string?)null;
+var releaseTag = (string?)null;
 var useDraftRelease = false;
+var packageRevision = 0;
 var skipBuild = false;
 var ensurePublicCommitHashOnly = false;
 var submissionId = (string?)null;
 var shouldRun = false;
 
-var printReleaseNotesOption = new Option<string?>("--print-release-notes")
+var printReleaseNotesOption = new Option<bool>("--print-release-notes")
 {
-    Arity = ArgumentArity.ZeroOrOne,
-    Description = "Print the Microsoft Store release notes and exit. Specify 'draft' to use the latest GitHub draft release.",
+    Description = "Print the Microsoft Store release notes and exit.",
 };
-printReleaseNotesOption.Validators.Add(result =>
-{
-    var value = result.GetValueOrDefault<string?>();
-    if (!string.IsNullOrWhiteSpace(value) && !string.Equals(value, draftReleaseNotesMode, StringComparison.OrdinalIgnoreCase))
-    {
-        result.AddError($"Unsupported --print-release-notes value '{value}'. Supported values: {draftReleaseNotesMode}.");
-    }
-});
 var skipBuildOption = new Option<bool>("--skip-build")
 {
     Description = "Skip building the desktop package and use existing package artifacts.",
 };
+var useDraftReleaseOption = new Option<bool>("--use-draft-release")
+{
+    Description = "Use the latest draft GitHub release instead of the latest published release.",
+};
+var releaseTagOption = new Option<string?>("--release-tag")
+{
+    Description = "Use the specified GitHub release tag.",
+};
+var packageRevisionOption = new Option<int?>("--package-revision")
+{
+    Description = "Set the fourth component of the Microsoft Store package version.",
+};
+packageRevisionOption.Validators.Add(result =>
+{
+    var value = result.GetValueOrDefault<int?>();
+    if (value is < 0 or > 65535)
+    {
+        result.AddError("Package revision must be between 0 and 65535.");
+    }
+});
 var ensurePublicCommitHashOnlyOption = new Option<bool>("--ensure-public-commit-hash-only")
 {
     Description = "Only ensure that a public commit hash is shown inside the app without updating the manifest or building the package.",
@@ -49,14 +60,23 @@ var rootCommand = new RootCommand("Packs the DotNetLab desktop app package.")
 {
     printReleaseNotesOption,
     skipBuildOption,
+    useDraftReleaseOption,
+    releaseTagOption,
+    packageRevisionOption,
     ensurePublicCommitHashOnlyOption,
     submissionIdOption,
 };
 rootCommand.SetAction(parseResult =>
 {
-    printReleaseNotesOnly = parseResult.GetResult(printReleaseNotesOption) is not null;
-    releaseNotesMode = parseResult.GetValue(printReleaseNotesOption);
-    useDraftRelease = string.Equals(releaseNotesMode, draftReleaseNotesMode, StringComparison.OrdinalIgnoreCase);
+    printReleaseNotesOnly = parseResult.GetValue(printReleaseNotesOption);
+    releaseTag = parseResult.GetValue(releaseTagOption)?.Trim();
+    useDraftRelease = parseResult.GetValue(useDraftReleaseOption);
+    if (useDraftRelease && !string.IsNullOrWhiteSpace(releaseTag))
+    {
+        throw new InvalidOperationException("--release-tag cannot be combined with --use-draft-release.");
+    }
+
+    packageRevision = parseResult.GetValue(packageRevisionOption) ?? 0;
     skipBuild = parseResult.GetValue(skipBuildOption);
     ensurePublicCommitHashOnly = parseResult.GetValue(ensurePublicCommitHashOnlyOption);
     submissionId = parseResult.GetValue(submissionIdOption);
@@ -73,7 +93,7 @@ if (!shouldRun)
 Debug.Assert(parseExitCode == 0);
 
 // Find out the version and release notes.
-var release = getGitHubRelease(useDraftRelease);
+var release = getGitHubRelease(releaseTag, useDraftRelease);
 var releaseNotes = getStoreReleaseNotes(
     release.TagName,
     release.Summary,
@@ -85,7 +105,7 @@ if (printReleaseNotesOnly)
 }
 
 var version = release.TagName.StartsWith('v') ? release.TagName[1..] : release.TagName;
-var packageVersion = $"{version}.0";
+var packageVersion = $"{version}.{packageRevision}";
 
 if (skipBuild)
 {
@@ -135,7 +155,7 @@ else
 var storeSubmissionConfig = StoreSubmissionConfig.FromEnvironment();
 if (storeSubmissionConfig.UploadEnabled)
 {
-    var packagePath = findStorePackagePath(packageVersion);
+    var packagePath = findStorePackagePath(version, packageVersion, allowAnyRevision: skipBuild);
     await uploadStoreSubmissionAsync(storeSubmissionConfig, packagePath, releaseNotes, submissionId);
 }
 else
@@ -152,16 +172,21 @@ void ensurePublicCommitHash()
     exec("git", $"reset --soft {release.CommitHash}");
 }
 
-GitHubRelease getGitHubRelease(bool draft)
+GitHubRelease getGitHubRelease(string? tag, bool draft)
 {
-    return draft ? getLatestDraftRelease() : getLatestPublishedRelease();
+    return !string.IsNullOrWhiteSpace(tag)
+        ? getPublishedRelease(tag)
+        : draft
+            ? getLatestDraftRelease()
+            : getPublishedRelease(null);
 }
 
-GitHubRelease getLatestPublishedRelease()
+GitHubRelease getPublishedRelease(string? tag)
 {
-    var release = JsonNode.Parse(exec("gh", $"release view --repo {publicRepo} --json tagName,body"))!.AsObject();
+    var tagArgument = string.IsNullOrWhiteSpace(tag) ? string.Empty : $" {tag}";
+    var release = JsonNode.Parse(exec("gh", $"release view{tagArgument} --repo {publicRepo} --json tagName,body"))!.AsObject();
     var tagName = getRequiredString(release, "tagName");
-    var commitHash = exec("gh", $"api repos/{publicRepo}/git/ref/tags/{tagName} --jq .object.sha").Trim();
+    var commitHash = exec("gh", $"api repos/{publicRepo}/commits/{Uri.EscapeDataString(tagName)} --jq .sha").Trim();
 
     return new(
         tagName,
@@ -491,7 +516,7 @@ static string createStoreSubmissionZip(string packagePath)
     return zipPath;
 }
 
-static string findStorePackagePath(string packageVersion)
+static string findStorePackagePath(string releaseVersion, string packageVersion, bool allowAnyRevision)
 {
     var packageDirectoryPath = Path.Join(Environment.CurrentDirectory, "artifacts", "AppPackages");
     if (!Directory.Exists(packageDirectoryPath))
@@ -503,14 +528,16 @@ static string findStorePackagePath(string packageVersion)
         .Where(static filePath =>
             string.Equals(Path.GetExtension(filePath), ".appxupload", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(filePath), ".msixupload", StringComparison.OrdinalIgnoreCase))
-        .Where(filePath => Path.GetFileNameWithoutExtension(filePath).Contains($"_{packageVersion}_", StringComparison.OrdinalIgnoreCase))
+        .Where(filePath => allowAnyRevision
+            ? Path.GetFileNameWithoutExtension(filePath).Contains($"_{releaseVersion}.", StringComparison.OrdinalIgnoreCase)
+            : Path.GetFileNameWithoutExtension(filePath).Contains($"_{packageVersion}_", StringComparison.OrdinalIgnoreCase))
         .ToArray();
 
     return packages.Length switch
     {
         1 => packages[0],
-        0 => throw new FileNotFoundException($"No .appxupload or .msixupload package for version {packageVersion} was found under {packageDirectoryPath}."),
-        _ => throw new InvalidOperationException($"Expected exactly one Store upload package for version {packageVersion}, but found: " + string.Join(", ", packages)),
+        0 => throw new FileNotFoundException($"No .appxupload or .msixupload package for release {releaseVersion} was found under {packageDirectoryPath}."),
+        _ => throw new InvalidOperationException($"Expected exactly one Store upload package for release {releaseVersion}, but found: " + string.Join(", ", packages)),
     };
 }
 
@@ -635,13 +662,11 @@ file sealed record StoreSubmissionConfig(
             return new(false, false, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
         }
 
-        const string defaultPackageFlightId = "ca3ec8ba-40df-41b1-bab6-11ac99c6e6f1";
-
         var publishToFlightAndProduction = getOptionalBoolEnvVar("STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION", defaultValue: false);
         var packageFlightId = Environment.GetEnvironmentVariable("STORE_PACKAGE_FLIGHT_ID")?.Trim() ?? string.Empty;
         if (publishToFlightAndProduction && string.IsNullOrWhiteSpace(packageFlightId))
         {
-            packageFlightId = defaultPackageFlightId;
+            throw new InvalidOperationException("STORE_PACKAGE_FLIGHT_ID is required when STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION=true.");
         }
 
         return new(

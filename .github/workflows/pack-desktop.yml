@@ -4,52 +4,69 @@ on:
   workflow_dispatch:
     inputs:
       store-package-flight-id:
-        description: Microsoft Store package flight ID
+        description: Microsoft Store package flight ID override
         required: false
-        default: ca3ec8ba-40df-41b1-bab6-11ac99c6e6f1
         type: string
-      publish-to-flight-and-production:
-        description: Publish also to production
-        required: false
-        default: true
-        type: boolean
       commit-submission:
         description: Commit the submission
         required: false
         default: true
         type: boolean
+  push:
+    branches: [ main ]
 
 jobs:
-  pack:
+  staging:
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
+    environment:
+      name: staging
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
       - uses: microsoft/setup-msbuild@v2
 
       - name: Pack
-        run: dotnet run --file ./eng/pack-desktop.cs
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_NUMBER: ${{ github.run_number }}
           STORE_ASSOCIATION_FILE_CONTENT: ${{ secrets.STORE_ASSOCIATION_FILE_CONTENT }}
           STORE_UPLOAD_ENABLED: "true"
           STORE_APPLICATION_ID: "9PCPMM329DZT"
-          STORE_COMMIT_SUBMISSION: ${{ inputs['commit-submission'] }}
-          STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION: ${{ inputs['publish-to-flight-and-production'] }}
-          STORE_PACKAGE_FLIGHT_ID: ${{ inputs['store-package-flight-id'] }}
+          STORE_COMMIT_SUBMISSION: ${{ github.event_name == 'push' && 'true' || inputs['commit-submission'] }}
+          STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION: "false"
+          STORE_PACKAGE_FLIGHT_ID: ${{ inputs['store-package-flight-id'] || vars.STORE_PACKAGE_FLIGHT_ID }}
           STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
           STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
           STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:STORE_PACKAGE_FLIGHT_ID)) {
+            throw 'STORE_PACKAGE_FLIGHT_ID must be configured for staging, either as a GitHub variable or workflow input.'
+          }
+          $runNumber = 0
+          $runAttempt = 0
+          if (![int]::TryParse($env:RUN_NUMBER, [ref] $runNumber) -or $runNumber -lt 1) {
+            throw "GitHub run number '$($env:RUN_NUMBER)' must be a positive integer."
+          }
+          if (![int]::TryParse($env:RUN_ATTEMPT, [ref] $runAttempt) -or
+              $runAttempt -lt 1 -or $runAttempt -gt 99) {
+            throw "GitHub run attempt '$($env:RUN_ATTEMPT)' must be between 1 and 99."
+          }
+
+          $revision = $runNumber * 100 + $runAttempt
+          dotnet run --file ./eng/pack-desktop.cs -- --use-draft-release --package-revision $revision
 
       - name: Upload artifacts
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: artifacts
+          name: windows-staging
           path: |
             artifacts/AppPackages/**
             !artifacts/AppPackages/**/*.store-submission.zip
+          if-no-files-found: error

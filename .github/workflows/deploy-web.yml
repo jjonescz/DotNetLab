@@ -1,0 +1,65 @@
+name: Deploy Web
+
+on:
+  workflow_run:
+    workflows: [ Build ]
+    types: [ completed ]
+
+permissions:
+  actions: read
+  contents: read
+  deployments: write
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.head_branch == 'main' ||
+       startsWith(github.event.workflow_run.head_branch, 'features/') ||
+       github.event.workflow_run.pull_requests[0] != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs['pages-deployment-alias-url'] }}
+
+    steps:
+      - name: Download web artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: web-staging
+          path: staging/web
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Select deployment branch
+        id: deployment
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PULL_REQUEST_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        shell: bash
+        run: |
+          if [ -n "$PULL_REQUEST_NUMBER" ]; then
+            branch="pr-$PULL_REQUEST_NUMBER"
+          elif [ "$HEAD_BRANCH" = "main" ]; then
+            branch="staging"
+          elif [[ "$HEAD_BRANCH" == features/* ]]; then
+            branch="$HEAD_BRANCH"
+          else
+            echo "The completed build is not deployable." >&2
+            exit 1
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          gitHubToken: ${{ github.token }}
+          command: >-
+            pages deploy staging/web
+            --project-name=dotnetinternals
+            --branch=${{ steps.deployment.outputs.branch }}
+            --commit-hash=${{ github.event.workflow_run.head_sha }}
