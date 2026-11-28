@@ -2,18 +2,11 @@ name: Pack Desktop
 
 on:
   workflow_dispatch:
-    inputs:
-      store-package-flight-id:
-        description: Microsoft Store package flight ID override
-        required: false
-        type: string
-      commit-submission:
-        description: Commit the submission
-        required: false
-        default: true
-        type: boolean
   push:
     branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   staging:
@@ -33,33 +26,11 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          RUN_NUMBER: ${{ github.run_number }}
           STORE_ASSOCIATION_FILE_CONTENT: ${{ secrets.STORE_ASSOCIATION_FILE_CONTENT }}
-          STORE_UPLOAD_ENABLED: "true"
-          STORE_APPLICATION_ID: "9PCPMM329DZT"
-          STORE_COMMIT_SUBMISSION: ${{ github.event_name == 'push' && 'true' || inputs['commit-submission'] }}
-          STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION: "false"
-          STORE_PACKAGE_FLIGHT_ID: ${{ inputs['store-package-flight-id'] || vars.STORE_PACKAGE_FLIGHT_ID }}
-          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
-          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
-          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:STORE_PACKAGE_FLIGHT_ID)) {
-            throw 'STORE_PACKAGE_FLIGHT_ID must be configured for staging, either as a GitHub variable or workflow input.'
-          }
-          $runNumber = 0
-          $runAttempt = 0
-          if (![int]::TryParse($env:RUN_NUMBER, [ref] $runNumber) -or $runNumber -lt 1) {
-            throw "GitHub run number '$($env:RUN_NUMBER)' must be a positive integer."
-          }
-          if (![int]::TryParse($env:RUN_ATTEMPT, [ref] $runAttempt) -or
-              $runAttempt -lt 1 -or $runAttempt -gt 99) {
-            throw "GitHub run attempt '$($env:RUN_ATTEMPT)' must be between 1 and 99."
-          }
-
-          $revision = $runNumber * 100 + $runAttempt
-          dotnet run --file ./eng/pack-desktop.cs -- --use-draft-release --package-revision $revision
+          dotnet run --file ./eng/pack-desktop.cs -- `
+            --use-draft-release `
+            --write-staging-metadata
 
       - name: Upload artifacts
         if: always()

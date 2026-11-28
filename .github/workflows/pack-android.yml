@@ -15,6 +15,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   staging:
     runs-on: ubuntu-latest

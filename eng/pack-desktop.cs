@@ -7,6 +7,7 @@
 using System.CommandLine;
 using System.IO.Compression;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 const string publicRepo = "jjonescz/DotNetLab";
@@ -14,7 +15,7 @@ const string publicRepo = "jjonescz/DotNetLab";
 var printReleaseNotesOnly = false;
 var releaseTag = (string?)null;
 var useDraftRelease = false;
-var packageRevision = 0;
+var writeStagingMetadata = false;
 var skipBuild = false;
 var ensurePublicCommitHashOnly = false;
 var submissionId = (string?)null;
@@ -36,18 +37,10 @@ var releaseTagOption = new Option<string?>("--release-tag")
 {
     Description = "Use the specified GitHub release tag.",
 };
-var packageRevisionOption = new Option<int?>("--package-revision")
+var writeStagingMetadataOption = new Option<bool>("--write-staging-metadata")
 {
-    Description = "Set the fourth component of the Microsoft Store package version.",
+    Description = "Write release and package version metadata next to the staging artifacts.",
 };
-packageRevisionOption.Validators.Add(result =>
-{
-    var value = result.GetValueOrDefault<int?>();
-    if (value is < 0 or > 65535)
-    {
-        result.AddError("Package revision must be between 0 and 65535.");
-    }
-});
 var ensurePublicCommitHashOnlyOption = new Option<bool>("--ensure-public-commit-hash-only")
 {
     Description = "Only ensure that a public commit hash is shown inside the app without updating the manifest or building the package.",
@@ -62,7 +55,7 @@ var rootCommand = new RootCommand("Packs the DotNetLab desktop app package.")
     skipBuildOption,
     useDraftReleaseOption,
     releaseTagOption,
-    packageRevisionOption,
+    writeStagingMetadataOption,
     ensurePublicCommitHashOnlyOption,
     submissionIdOption,
 };
@@ -76,7 +69,7 @@ rootCommand.SetAction(parseResult =>
         throw new InvalidOperationException("--release-tag cannot be combined with --use-draft-release.");
     }
 
-    packageRevision = parseResult.GetValue(packageRevisionOption) ?? 0;
+    writeStagingMetadata = parseResult.GetValue(writeStagingMetadataOption);
     skipBuild = parseResult.GetValue(skipBuildOption);
     ensurePublicCommitHashOnly = parseResult.GetValue(ensurePublicCommitHashOnlyOption);
     submissionId = parseResult.GetValue(submissionIdOption);
@@ -105,7 +98,7 @@ if (printReleaseNotesOnly)
 }
 
 var version = release.TagName.StartsWith('v') ? release.TagName[1..] : release.TagName;
-var packageVersion = $"{version}.{packageRevision}";
+var packageVersion = validatePackageVersion($"{version}.0");
 
 if (skipBuild)
 {
@@ -152,10 +145,25 @@ else
         "/p:RequireDesktopBridge=true /p:UapAppxPackageBuildMode=StoreAndSideload /p:AppxBuildConfigurationSelection=x64");
 }
 
+if (writeStagingMetadata)
+{
+    var metadataPath = Path.Join(Environment.CurrentDirectory, "artifacts", "AppPackages", "staging", "metadata.json");
+    Directory.CreateDirectory(Path.GetDirectoryName(metadataPath)!);
+    File.WriteAllText(
+        metadataPath,
+        new JsonObject
+        {
+            ["commit_sha"] = release.CommitHash,
+            ["release_tag"] = release.TagName,
+            ["version"] = version,
+            ["package_version"] = packageVersion,
+        }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+}
+
 var storeSubmissionConfig = StoreSubmissionConfig.FromEnvironment();
 if (storeSubmissionConfig.UploadEnabled)
 {
-    var packagePath = findStorePackagePath(version, packageVersion, allowAnyRevision: skipBuild);
+    var packagePath = findStorePackagePath(packageVersion);
     await uploadStoreSubmissionAsync(storeSubmissionConfig, packagePath, releaseNotes, submissionId);
 }
 else
@@ -516,7 +524,7 @@ static string createStoreSubmissionZip(string packagePath)
     return zipPath;
 }
 
-static string findStorePackagePath(string releaseVersion, string packageVersion, bool allowAnyRevision)
+static string findStorePackagePath(string packageVersion)
 {
     var packageDirectoryPath = Path.Join(Environment.CurrentDirectory, "artifacts", "AppPackages");
     if (!Directory.Exists(packageDirectoryPath))
@@ -528,17 +536,32 @@ static string findStorePackagePath(string releaseVersion, string packageVersion,
         .Where(static filePath =>
             string.Equals(Path.GetExtension(filePath), ".appxupload", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Path.GetExtension(filePath), ".msixupload", StringComparison.OrdinalIgnoreCase))
-        .Where(filePath => allowAnyRevision
-            ? Path.GetFileNameWithoutExtension(filePath).Contains($"_{releaseVersion}.", StringComparison.OrdinalIgnoreCase)
-            : Path.GetFileNameWithoutExtension(filePath).Contains($"_{packageVersion}_", StringComparison.OrdinalIgnoreCase))
+        .Where(filePath => Path.GetFileNameWithoutExtension(filePath).Contains($"_{packageVersion}_", StringComparison.OrdinalIgnoreCase))
         .ToArray();
 
     return packages.Length switch
     {
         1 => packages[0],
-        0 => throw new FileNotFoundException($"No .appxupload or .msixupload package for release {releaseVersion} was found under {packageDirectoryPath}."),
-        _ => throw new InvalidOperationException($"Expected exactly one Store upload package for release {releaseVersion}, but found: " + string.Join(", ", packages)),
+        0 => throw new FileNotFoundException($"No .appxupload or .msixupload package for version {packageVersion} was found under {packageDirectoryPath}."),
+        _ => throw new InvalidOperationException($"Expected exactly one Store upload package for version {packageVersion}, but found: " + string.Join(", ", packages)),
     };
+}
+
+static string validatePackageVersion(string packageVersion)
+{
+    var match = Regex.Match(
+        packageVersion,
+        @"^(?<major>[1-9]\d*)\.(?<minor>\d+)\.(?<build>\d+)\.0$");
+    if (!match.Success ||
+        !ushort.TryParse(match.Groups["major"].Value, out _) ||
+        !ushort.TryParse(match.Groups["minor"].Value, out _) ||
+        !ushort.TryParse(match.Groups["build"].Value, out _))
+    {
+        throw new InvalidOperationException(
+            $"Store package version '{packageVersion}' must contain three components in the 0-65535 range, a non-zero major component, and a final component of zero.");
+    }
+
+    return packageVersion;
 }
 
 static string getRequiredString(JsonObject json, string propertyName)

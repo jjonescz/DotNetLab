@@ -4,7 +4,7 @@ Merges to `main` build and publish staging versions:
 
 - Web: a Cloudflare Pages preview on the `staging` branch: <https://staging.dotnetinternals.pages.dev>.
 - Android: the Google Play internal testing track.
-- Windows: the configured Microsoft Store package flight and a workflow artifact.
+- Windows: a workflow artifact for manual testing.
 
 Pull requests also receive Cloudflare Pages previews.
 Successful pushes to `features/**` branches receive branch-alias previews as well.
@@ -29,10 +29,6 @@ The repository administrator needs to configure:
    - `KEYSTORE_PASSWORD`
    - `PLAY_SERVICE_ACCOUNT_JSON`
    - `STORE_ASSOCIATION_FILE_CONTENT`
-   - `STORE_TENANT_ID`
-   - `STORE_CLIENT_ID`
-   - `STORE_CLIENT_SECRET`
-   Also configure the `STORE_PACKAGE_FLIGHT_ID` environment variable.
 3. A GitHub `production` environment restricted to release tags matching `v*`.
    Require reviewers and store production secrets:
    - `CLOUDFLARE_API_TOKEN`
