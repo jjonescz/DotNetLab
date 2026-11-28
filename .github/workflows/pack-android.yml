@@ -90,11 +90,6 @@ jobs:
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-      - name: Ensure public commit hash
-        run: dotnet run --file eng/pack-desktop.cs -- --ensure-public-commit-hash-only --use-draft-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       - name: Restore
         run: dotnet restore src/Android -r android-arm64
 

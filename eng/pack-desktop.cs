@@ -17,7 +17,6 @@ var releaseTag = (string?)null;
 var useDraftRelease = false;
 var writeStagingMetadata = false;
 var skipBuild = false;
-var ensurePublicCommitHashOnly = false;
 var submissionId = (string?)null;
 var shouldRun = false;
 
@@ -41,10 +40,6 @@ var writeStagingMetadataOption = new Option<bool>("--write-staging-metadata")
 {
     Description = "Write release and package version metadata next to the staging artifacts.",
 };
-var ensurePublicCommitHashOnlyOption = new Option<bool>("--ensure-public-commit-hash-only")
-{
-    Description = "Only ensure that a public commit hash is shown inside the app without updating the manifest or building the package.",
-};
 var submissionIdOption = new Option<string?>("--submission-id")
 {
     Description = "Update an existing Microsoft Store draft submission instead of creating a new one.",
@@ -56,7 +51,6 @@ var rootCommand = new RootCommand("Packs the DotNetLab desktop app package.")
     useDraftReleaseOption,
     releaseTagOption,
     writeStagingMetadataOption,
-    ensurePublicCommitHashOnlyOption,
     submissionIdOption,
 };
 rootCommand.SetAction(parseResult =>
@@ -71,7 +65,6 @@ rootCommand.SetAction(parseResult =>
 
     writeStagingMetadata = parseResult.GetValue(writeStagingMetadataOption);
     skipBuild = parseResult.GetValue(skipBuildOption);
-    ensurePublicCommitHashOnly = parseResult.GetValue(ensurePublicCommitHashOnlyOption);
     submissionId = parseResult.GetValue(submissionIdOption);
     shouldRun = true;
 });
@@ -111,11 +104,7 @@ var packageVersion = validatePackageVersion($"{version}.0");
 
 if (skipBuild)
 {
-    Console.WriteLine("Manifest update, git reset, and build skipped. Existing package artifacts will be used if upload is enabled.");
-}
-else if (ensurePublicCommitHashOnly)
-{
-    ensurePublicCommitHash();
+    Console.WriteLine("Manifest update and build skipped. Existing package artifacts will be used if upload is enabled.");
 }
 else
 {
@@ -146,8 +135,6 @@ else
             File.WriteAllText(storeAssociationPath, storeAssociationContent);
         }
     }
-
-    ensurePublicCommitHash();
 
     // Build the app package.
     exec("msbuild", "./eng/Wap/Wap.wapproj /v:m /m /bl /restore /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:UseRuntimeAsync=true " +
@@ -181,13 +168,6 @@ else
 }
 
 return 0;
-
-void ensurePublicCommitHash()
-{
-    // Ensure a public commit hash is shown inside the app.
-    exec("git", $"fetch origin {release.CommitHash}");
-    exec("git", $"reset --soft {release.CommitHash}");
-}
 
 GitHubRelease getGitHubRelease(string? tag, bool draft)
 {
