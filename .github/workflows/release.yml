@@ -30,6 +30,7 @@ permissions:
 concurrency:
   group: google-play-me.janjones.dotnetlab
   cancel-in-progress: false
+  queue: max
 
 jobs:
   promote:
