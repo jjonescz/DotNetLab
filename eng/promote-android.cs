@@ -11,16 +11,13 @@ using System.Text.Json.Nodes;
 const string packageName = "me.janjones.dotnetlab";
 const string androidPublisherScope = "https://www.googleapis.com/auth/androidpublisher";
 
-if (args is not
-    [
-        { Length: > 0 } metadataPath,
-        { Length: > 0 } releaseNotesPath,
-        { Length: > 0 } expectedReleaseTag,
-        { Length: > 0 } expectedCommitSha
-    ])
+var uploadInternal = args.FirstOrDefault() == "--upload-internal";
+if ((uploadInternal && args.Length != 5) || (!uploadInternal && args.Length != 4) ||
+    args.Any(string.IsNullOrWhiteSpace))
 {
     Console.Error.WriteLine(
-        "Usage: promote-android.cs <staging-metadata.json> <release-notes.txt> <release-tag> <commit-sha>");
+        "Usage: promote-android.cs <staging-metadata.json> <release-notes.txt> <release-tag> <commit-sha>\n" +
+        "   or: promote-android.cs --upload-internal <release-file> <release-notes.txt> <version-code> <release-tag>");
     return 1;
 }
 
@@ -30,23 +27,43 @@ if (string.IsNullOrWhiteSpace(serviceAccountJson))
     throw new InvalidOperationException("PLAY_SERVICE_ACCOUNT_JSON is required.");
 }
 
-var metadata = JsonNode.Parse(File.ReadAllText(metadataPath))!.AsObject();
-var releaseTag = requiredString(metadata, "release_tag");
-if (!string.Equals(releaseTag, expectedReleaseTag, StringComparison.Ordinal))
+int versionCode;
+string releaseTag;
+string releaseNotesPath;
+string? releaseFilePath = null;
+if (uploadInternal)
 {
-    throw new InvalidOperationException(
-        $"The staged Android artifact is for release '{releaseTag}', not '{expectedReleaseTag}'.");
+    releaseFilePath = args[1];
+    releaseNotesPath = args[2];
+    if (!int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out versionCode))
+    {
+        throw new InvalidOperationException($"Android version code '{args[3]}' is not an integer.");
+    }
+
+    releaseTag = args[4];
+}
+else
+{
+    var metadata = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
+    releaseTag = requiredString(metadata, "release_tag");
+    if (!string.Equals(releaseTag, args[2], StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException(
+            $"The staged Android artifact is for release '{releaseTag}', not '{args[2]}'.");
+    }
+
+    var commitSha = requiredString(metadata, "commit_sha");
+    if (!string.Equals(commitSha, args[3], StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException(
+            $"The staged Android artifact is for commit '{commitSha}', not '{args[3]}'.");
+    }
+
+    versionCode = metadata["version_code"]?.GetValue<int>()
+        ?? throw new InvalidOperationException("The staging metadata did not contain version_code.");
+    releaseNotesPath = args[1];
 }
 
-var commitSha = requiredString(metadata, "commit_sha");
-if (!string.Equals(commitSha, expectedCommitSha, StringComparison.Ordinal))
-{
-    throw new InvalidOperationException(
-        $"The staged Android artifact is for commit '{commitSha}', not '{expectedCommitSha}'.");
-}
-
-var versionCode = metadata["version_code"]?.GetValue<int>()
-    ?? throw new InvalidOperationException("The staging metadata did not contain version_code.");
 var releaseNotes = File.ReadAllText(releaseNotesPath).Trim();
 if (string.IsNullOrWhiteSpace(releaseNotes))
 {
@@ -59,6 +76,27 @@ client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bear
 
 var edit = await sendAsync(client, HttpMethod.Post, $"/applications/{packageName}/edits", new JsonObject());
 var editId = requiredString(edit, "id");
+
+if (uploadInternal)
+{
+    Console.WriteLine($"Uploading Android version code {versionCode} for {releaseTag} to the internal track.");
+    var bundle = await sendFileAsync(
+        client,
+        $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}/bundles",
+        releaseFilePath!);
+    var uploadedVersionCode = bundle["versionCode"]?.GetValue<int>()
+        ?? throw new InvalidOperationException("Google Play did not return the uploaded Android version code.");
+    if (uploadedVersionCode != versionCode)
+    {
+        throw new InvalidOperationException(
+            $"Google Play assigned version code {uploadedVersionCode}, expected {versionCode}.");
+    }
+
+    await updateTrackAsync(client, editId, "internal", versionCode, releaseTag, releaseNotes);
+    await commitAsync(client, editId);
+    Console.WriteLine("Android internal-track release committed.");
+    return 0;
+}
 
 var productionTrack = await sendAsync(
     client,
@@ -90,33 +128,8 @@ if (existingRelease is not null)
 }
 
 Console.WriteLine($"Promoting Android version code {versionCode} for {releaseTag} to production.");
-await sendAsync(
-    client,
-    HttpMethod.Put,
-    $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}/tracks/production",
-    new JsonObject
-    {
-        ["track"] = "production",
-        ["releases"] = new JsonArray(
-            new JsonObject
-            {
-                ["name"] = releaseTag,
-                ["status"] = "completed",
-                ["versionCodes"] = new JsonArray(versionCode),
-                ["releaseNotes"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["language"] = "en-US",
-                        ["text"] = releaseNotes,
-                    }),
-            }),
-    });
-
-await sendAsync(
-    client,
-    HttpMethod.Post,
-    $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW",
-    body: null);
+await updateTrackAsync(client, editId, "production", versionCode, releaseTag, releaseNotes);
+await commitAsync(client, editId);
 
 Console.WriteLine("Android production release committed.");
 return 0;
@@ -179,6 +192,76 @@ static async Task<JsonObject> sendAsync(HttpClient client, HttpMethod method, st
     return string.IsNullOrWhiteSpace(responseBody)
         ? new JsonObject()
         : JsonNode.Parse(responseBody)!.AsObject();
+}
+
+static async Task<JsonObject> sendFileAsync(HttpClient client, string path, string filePath)
+{
+    var fileInfo = new FileInfo(filePath);
+    using var createUploadRequest = new HttpRequestMessage(
+        HttpMethod.Post,
+        $"https://androidpublisher.googleapis.com/upload/androidpublisher/v3{path}?uploadType=resumable");
+    createUploadRequest.Headers.Add("X-Upload-Content-Type", "application/octet-stream");
+    createUploadRequest.Headers.Add("X-Upload-Content-Length", fileInfo.Length.ToString(CultureInfo.InvariantCulture));
+
+    using var createUploadResponse = await client.SendAsync(createUploadRequest);
+    var createUploadResponseBody = await createUploadResponse.Content.ReadAsStringAsync();
+    ensureSuccess(createUploadResponse, createUploadResponseBody);
+    var uploadUri = createUploadResponse.Headers.Location
+        ?? throw new InvalidOperationException("Google Play did not return a resumable upload URI.");
+
+    await using var file = fileInfo.OpenRead();
+    using var uploadRequest = new HttpRequestMessage(HttpMethod.Put, uploadUri)
+    {
+        Content = new StreamContent(file),
+    };
+    uploadRequest.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+    uploadRequest.Content.Headers.ContentLength = fileInfo.Length;
+
+    using var response = await client.SendAsync(uploadRequest);
+    var responseBody = await response.Content.ReadAsStringAsync();
+    ensureSuccess(response, responseBody);
+    return JsonNode.Parse(responseBody)?.AsObject()
+        ?? throw new InvalidOperationException("Google Play upload did not return a JSON object.");
+}
+
+static async Task updateTrackAsync(
+    HttpClient client,
+    string editId,
+    string track,
+    int versionCode,
+    string releaseTag,
+    string releaseNotes)
+{
+    await sendAsync(
+        client,
+        HttpMethod.Put,
+        $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}/tracks/{track}",
+        new JsonObject
+        {
+            ["track"] = track,
+            ["releases"] = new JsonArray(
+                new JsonObject
+                {
+                    ["name"] = releaseTag,
+                    ["status"] = "completed",
+                    ["versionCodes"] = new JsonArray(versionCode),
+                    ["releaseNotes"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["language"] = "en-US",
+                            ["text"] = releaseNotes,
+                        }),
+                }),
+        });
+}
+
+static Task<JsonObject> commitAsync(HttpClient client, string editId)
+{
+    return sendAsync(
+        client,
+        HttpMethod.Post,
+        $"/applications/{packageName}/edits/{Uri.EscapeDataString(editId)}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW",
+        body: null);
 }
 
 static void ensureSuccess(HttpResponseMessage response, string responseBody)
