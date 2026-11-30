@@ -8,7 +8,6 @@ on:
 permissions:
   actions: read
   contents: read
-  deployments: write
   pull-requests: read
 
 jobs:
@@ -86,10 +85,11 @@ jobs:
       - name: Deploy to Cloudflare Pages
         id: deploy
         uses: cloudflare/wrangler-action@v4
+        # Do not add gitHubToken here. Wrangler derives deployments from the workflow ref,
+        # which is main for workflow_run, not the triggering commit/branch.
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          gitHubToken: ${{ github.token }}
           command: >-
             pages deploy staging/web
             --project-name=dotnetinternals

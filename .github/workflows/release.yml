@@ -25,7 +25,6 @@ on:
 permissions:
   actions: read
   contents: read
-  deployments: write
 
 concurrency:
   group: google-play-me.janjones.dotnetlab
@@ -198,10 +197,11 @@ jobs:
         if: ${{ env.DEPLOY_WEB == 'true' }}
         id: web
         uses: cloudflare/wrangler-action@v4
+        # Do not add gitHubToken here. Wrangler would derive the deployment ref from
+        # the workflow ref instead of the selected release commit.
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          gitHubToken: ${{ github.token }}
           command: >-
             pages deploy staging/web
             --project-name=dotnetinternals
