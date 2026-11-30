@@ -32,8 +32,16 @@ jobs:
               },
             );
             const drafts = releases.filter(release => release.draft);
-            const validTag = /^v\d+\.\d+\.\d+$/;
-            const validDrafts = drafts.filter(release => validTag.test(release.tag_name));
+            const validDrafts = drafts.filter(release => {
+              const match = /^v([1-9]\d*)\.(\d+)\.(\d+)$/.exec(release.tag_name);
+              if (!match) {
+                return false;
+              }
+
+              const components = match.slice(1).map(Number);
+              return components[0] >= 1 &&
+                components.every(component => component <= 65535);
+            });
 
             let state;
             let description;
@@ -52,7 +60,8 @@ jobs:
               targetUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/releases`;
             } else {
               state = "failure";
-              description = `Draft release tag ${drafts[0].tag_name} is not a semantic vX.Y.Z tag`;
+              description =
+                `Draft tag ${drafts[0].tag_name} must be vX.Y.Z with X=1..65535 and Y,Z=0..65535`;
               targetUrl = drafts[0].html_url;
             }
 
