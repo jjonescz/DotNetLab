@@ -21,19 +21,15 @@ jobs:
          startsWith(github.event.workflow_run.head_branch, 'features/'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: cloudflare-pages-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+      queue: max
     environment:
       name: staging
       url: ${{ steps.deploy.outputs['pages-deployment-alias-url'] }}
 
     steps:
-      - name: Download web artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: web-staging
-          path: staging/web
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
-
       - name: Resolve deployment branch
         id: deployment
         uses: actions/github-script@v9
@@ -54,6 +50,22 @@ jobs:
               } else {
                 throw new Error(`Push branch '${run.head_branch}' is not deployable.`);
               }
+
+              try {
+                const branch = await github.rest.repos.getBranch({
+                  ...context.repo,
+                  branch: run.head_branch,
+                });
+                core.setOutput(
+                  "should-deploy",
+                  branch.data.commit.sha === run.head_sha ? "true" : "false");
+              } catch (error) {
+                if (error.status === 404) {
+                  core.setOutput("should-deploy", "false");
+                } else {
+                  throw error;
+                }
+              }
               return;
             }
 
@@ -71,18 +83,34 @@ jobs:
                 per_page: 100,
               },
             );
-            const matches = pullRequests.filter(pullRequest =>
-              pullRequest.head.sha === run.head_sha &&
-              pullRequest.head.repo?.full_name === run.head_repository.full_name);
-
-            if (matches.length !== 1) {
+            const matchingRepository = pullRequests.filter(
+              pullRequest => pullRequest.head.repo?.full_name === run.head_repository.full_name);
+            if (matchingRepository.length === 0) {
+              core.setOutput("should-deploy", "false");
+              return;
+            }
+            if (matchingRepository.length > 1) {
               throw new Error(
-                `Expected one open pull request for ${run.head_repository.full_name}:${run.head_branch} at ${run.head_sha}, found ${matches.length}.`);
+                `Expected one open pull request for ${run.head_repository.full_name}:${run.head_branch}, found ${matchingRepository.length}.`);
             }
 
-            core.setOutput("branch", `pr-${matches[0].number}`);
+            const pullRequest = matchingRepository[0];
+            core.setOutput("branch", `pr-${pullRequest.number}`);
+            core.setOutput(
+              "should-deploy",
+              pullRequest.head.sha === run.head_sha ? "true" : "false");
+
+      - name: Download web artifact
+        if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: web-staging
+          path: staging/web
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
 
       - name: Deploy to Cloudflare Pages
+        if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
         id: deploy
         uses: cloudflare/wrangler-action@v4
         # Do not add gitHubToken here. Wrangler derives deployments from the workflow ref,
