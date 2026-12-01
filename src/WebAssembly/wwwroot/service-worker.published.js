@@ -33,7 +33,7 @@ async function onInstall() {
         .map(asset => {
             if (asset.url.endsWith('.wasm')) {
                 return new Request(asset.url + '.gz', {
-                    integrity: asset.compressedHash,
+                    integrity: `${asset.compressedHash} ${asset.hash}`,
                     cache: 'no-cache',
                 });
             }
