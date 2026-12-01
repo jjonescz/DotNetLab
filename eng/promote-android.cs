@@ -12,11 +12,14 @@ const string packageName = "me.janjones.dotnetlab";
 const string androidPublisherScope = "https://www.googleapis.com/auth/androidpublisher";
 
 var uploadInternal = args.FirstOrDefault() == "--upload-internal";
-if ((uploadInternal && args.Length != 5) || (!uploadInternal && args.Length != 4) ||
+var getNextVersionCode = args is ["--next-version-code"];
+if (!getNextVersionCode &&
+    ((uploadInternal && args.Length != 5) || (!uploadInternal && args.Length != 4)) ||
     args.Any(string.IsNullOrWhiteSpace))
 {
     Console.Error.WriteLine(
-        "Usage: promote-android.cs <staging-metadata.json> <release-notes.txt> <release-tag> <commit-sha>\n" +
+        "Usage: promote-android.cs --next-version-code\n" +
+        "   or: promote-android.cs <staging-metadata.json> <release-notes.txt> <release-tag> <commit-sha>\n" +
         "   or: promote-android.cs --upload-internal <release-file> <release-notes.txt> <version-code> <release-tag>");
     return 1;
 }
@@ -25,6 +28,66 @@ var serviceAccountJson = Environment.GetEnvironmentVariable("PLAY_SERVICE_ACCOUN
 if (string.IsNullOrWhiteSpace(serviceAccountJson))
 {
     throw new InvalidOperationException("PLAY_SERVICE_ACCOUNT_JSON is required.");
+}
+
+var accessToken = await getAccessTokenAsync(serviceAccountJson);
+using var client = new HttpClient
+{
+    Timeout = TimeSpan.FromMinutes(10),
+};
+client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+if (getNextVersionCode)
+{
+    var nextEdit = await sendAsync(client, HttpMethod.Post, $"/applications/{packageName}/edits", new JsonObject());
+    var nextEditId = requiredString(nextEdit, "id");
+    try
+    {
+        var bundles = await sendAsync(
+            client,
+            HttpMethod.Get,
+            $"/applications/{packageName}/edits/{Uri.EscapeDataString(nextEditId)}/bundles",
+            body: null);
+        var tracks = await sendAsync(
+            client,
+            HttpMethod.Get,
+            $"/applications/{packageName}/edits/{Uri.EscapeDataString(nextEditId)}/tracks",
+            body: null);
+
+        var bundleVersionCodes = bundles["bundles"]?.AsArray()
+            .OfType<JsonObject>()
+            .Select(bundle => getVersionCode(bundle["versionCode"]))
+            ?? [];
+        var trackVersionCodes = tracks["tracks"]?.AsArray()
+            .OfType<JsonObject>()
+            .SelectMany(track => track["releases"]?.AsArray() ?? [])
+            .OfType<JsonObject>()
+            .SelectMany(release => release["versionCodes"]?.AsArray() ?? [])
+            .Select(getVersionCode)
+            ?? [];
+        var currentMaximum = bundleVersionCodes
+            .Concat(trackVersionCodes)
+            .DefaultIfEmpty(100_000_000)
+            .Max();
+        var nextVersionCode = checked(currentMaximum + 1);
+        if (nextVersionCode > 2_100_000_000)
+        {
+            throw new InvalidOperationException(
+                $"Next Android version code '{nextVersionCode}' exceeds the Google Play limit.");
+        }
+
+        Console.WriteLine(nextVersionCode);
+    }
+    finally
+    {
+        await sendAsync(
+            client,
+            HttpMethod.Delete,
+            $"/applications/{packageName}/edits/{Uri.EscapeDataString(nextEditId)}",
+            body: null);
+    }
+
+    return 0;
 }
 
 int versionCode;
@@ -69,13 +132,6 @@ if (string.IsNullOrWhiteSpace(releaseNotes))
 {
     throw new InvalidOperationException("Release notes cannot be empty.");
 }
-
-var accessToken = await getAccessTokenAsync(serviceAccountJson);
-using var client = new HttpClient
-{
-    Timeout = TimeSpan.FromMinutes(10),
-};
-client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
 var edit = await sendAsync(client, HttpMethod.Post, $"/applications/{packageName}/edits", new JsonObject());
 var editId = requiredString(edit, "id");
@@ -285,6 +341,27 @@ static string requiredString(JsonObject json, string propertyName)
     }
 
     return value;
+}
+
+static int getVersionCode(JsonNode? value)
+{
+    if (value is not JsonValue jsonValue)
+    {
+        throw new InvalidOperationException("Google Play returned an empty version code.");
+    }
+
+    if (jsonValue.TryGetValue<int>(out var integerValue))
+    {
+        return integerValue;
+    }
+
+    if (jsonValue.TryGetValue<string>(out var stringValue) &&
+        int.TryParse(stringValue, NumberStyles.None, CultureInfo.InvariantCulture, out integerValue))
+    {
+        return integerValue;
+    }
+
+    throw new InvalidOperationException($"Google Play returned invalid version code '{value}'.");
 }
 
 static string base64Url(byte[] value)
