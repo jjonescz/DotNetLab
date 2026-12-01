@@ -1,0 +1,80 @@
+name: Draft release check
+
+on:
+  pull_request_target:
+    types: [ opened, synchronize, reopened, ready_for_review ]
+
+permissions:
+  contents: write
+  statuses: write
+
+concurrency:
+  group: draft-release-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  refresh-status:
+    name: Check draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Refresh draft release status
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100,
+              },
+            );
+            const drafts = releases.filter(release => release.draft);
+            const validDrafts = drafts.filter(release => {
+              const match = /^v([1-9]\d*)\.(\d+)\.(\d+)$/.exec(release.tag_name);
+              if (!match) {
+                return false;
+              }
+
+              const components = match.slice(1).map(Number);
+              return components[0] >= 1 &&
+                components.every(component => component <= 65535);
+            });
+
+            let state;
+            let description;
+            let targetUrl;
+            if (validDrafts.length === 1 && drafts.length === 1) {
+              state = "success";
+              description = `Draft release ${validDrafts[0].tag_name} is ready`;
+              targetUrl = validDrafts[0].html_url;
+            } else if (drafts.length === 0) {
+              state = "failure";
+              description = "Create one draft release for the next version";
+              targetUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/releases/new`;
+            } else if (drafts.length > 1) {
+              state = "failure";
+              description = `Expected one draft release, found ${drafts.length}`;
+              targetUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/releases`;
+            } else {
+              state = "failure";
+              description =
+                `Draft tag ${drafts[0].tag_name} must be vX.Y.Z with X=1..65535 and Y,Z=0..65535`;
+              targetUrl = drafts[0].html_url;
+            }
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.payload.pull_request.head.sha,
+              state,
+              context: "release/draft-release",
+              description,
+              target_url: targetUrl,
+            });
+
+            if (state === "failure") {
+              core.setFailed(description);
+            }

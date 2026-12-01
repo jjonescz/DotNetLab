@@ -1,6 +1,6 @@
-# Builds and deploys to Google Play internal testing track.
+# Builds and deploys main to the Google Play internal testing track.
 #
-# Required repository secrets:
+# Required staging environment secrets:
 #   KEYSTORE_BASE64          - Base64-encoded keystore
 #                              [Convert]::ToBase64String([IO.File]::ReadAllBytes("dotnetlab.keystore"))
 #   KEYSTORE_PASSWORD        - Keystore and key password
@@ -12,20 +12,26 @@ name: Pack Android
 
 on:
   workflow_dispatch:
-    inputs:
-      version_code_offset:
-        description: Extra value to add to the Android version code
-        required: false
-        default: '0'
-        type: number
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: google-play-me.janjones.dotnetlab
+  cancel-in-progress: false
+  queue: max
 
 jobs:
-  release:
+  staging:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment:
+      name: staging
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
@@ -44,10 +50,21 @@ jobs:
           fi
           echo "alias=$alias" >> "$GITHUB_OUTPUT"
 
+      - name: Allocate Android version code
+        id: version-code
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          version_code=$(dotnet run --file eng/promote-android.cs -- --next-version-code)
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+
       - name: Get release notes
         id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.version-code.outputs.version_code }}
         run: |
-          notes=$(dotnet run --file eng/pack-desktop.cs -- --print-release-notes)
+          notes=$(dotnet run --file eng/pack-desktop.cs -- --print-release-notes --use-draft-release)
           first_line="${notes%%$'\n'*}"
           if [[ "$first_line" != v*:* ]]; then
             echo "Could not determine release version from notes." >&2
@@ -55,42 +72,17 @@ jobs:
           fi
           version="${first_line%%:*}"
           version="${version#v}"
-          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)([-+].*)?$ ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$ ]]; then
             echo "Could not convert release version '$version' to Android version code." >&2
-            exit 1
-          fi
-          major="${BASH_REMATCH[1]}"
-          minor="${BASH_REMATCH[2]}"
-          patch="${BASH_REMATCH[3]}"
-          if (( 10#$minor >= 1000 || 10#$patch >= 1000 )); then
-            echo "Cannot convert release version '$version' to Android version code because minor and patch must be below 1000." >&2
-            exit 1
-          fi
-          base_version_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
-          version_code_offset="${VERSION_CODE_OFFSET:-0}"
-          if [[ ! "$version_code_offset" =~ ^[0-9]+$ ]]; then
-            echo "Version code offset must be a non-negative integer." >&2
-            exit 1
-          fi
-          version_code=$((base_version_code + 10#$version_code_offset))
-          if (( version_code <= 0 || version_code > 2100000000 )); then
-            echo "Android version code '$version_code' is outside the allowed Play Store range." >&2
             exit 1
           fi
           mkdir -p release-notes
           echo "$notes" > release-notes/whatsnew-en-US
-          echo "Release notes for $version ($version_code):"
+          echo "Release notes for $version ($VERSION_CODE):"
           cat release-notes/whatsnew-en-US
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION_CODE_OFFSET: ${{ inputs.version_code_offset }}
-
-      - name: Ensure public commit hash
-        run: dotnet run --file eng/pack-desktop.cs -- --ensure-public-commit-hash-only
-        env:
-          GH_TOKEN: ${{ github.token }}
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore
         run: dotnet restore src/Android -r android-arm64
@@ -111,18 +103,40 @@ jobs:
           /p:ApplicationVersion=${{ steps.notes.outputs.version_code }}
 
       - name: Upload to Play Store (internal track)
-        uses: r0adkll/upload-google-play@v1
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: me.janjones.dotnetlab
-          releaseFiles: artifacts/publish/Android/release_android-arm64/me.janjones.dotnetlab-Signed.aab
-          whatsNewDirectory: release-notes
-          tracks: internal
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          RELEASE_TAG: ${{ steps.notes.outputs.tag }}
+          VERSION_CODE: ${{ steps.notes.outputs.version_code }}
+        run: |
+          dotnet run --file eng/promote-android.cs -- \
+            --upload-internal \
+            artifacts/publish/Android/release_android-arm64/me.janjones.dotnetlab-Signed.aab \
+            release-notes/whatsnew-en-US \
+            "$VERSION_CODE" \
+            "$RELEASE_TAG"
+
+      - name: Record staging metadata
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.notes.outputs.tag }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          VERSION_CODE: ${{ steps.notes.outputs.version_code }}
+        run: |
+          mkdir -p artifacts/publish/Android/staging
+          jq -n \
+            --arg commit_sha "$COMMIT_SHA" \
+            --arg release_tag "$RELEASE_TAG" \
+            --arg version "$VERSION" \
+            --argjson version_code "$VERSION_CODE" \
+            '{commit_sha: $commit_sha, release_tag: $release_tag,
+              version: $version, version_code: $version_code}' \
+            > artifacts/publish/Android/staging/metadata.json
 
       - name: Upload artifacts
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: artifacts
+          name: android-staging
           path: |
             artifacts/publish/Android/**
+          if-no-files-found: error
