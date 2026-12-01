@@ -2,7 +2,7 @@ name: Deploy Web
 
 on:
   workflow_run:
-    workflows: [ Build ]
+    workflows: [ Publish Web ]
     types: [ completed ]
 
 permissions:

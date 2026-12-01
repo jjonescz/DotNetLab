@@ -110,7 +110,7 @@ jobs:
           }
 
           if [ "$DEPLOY_WEB" = "true" ]; then
-            download_staging_artifact build.yml web-staging staging/web
+            download_staging_artifact publish-web.yml web-staging staging/web
           fi
           if [ "$DEPLOY_ANDROID" = "true" ]; then
             download_staging_artifact pack-android.yml android-staging staging/android
