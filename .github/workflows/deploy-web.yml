@@ -1,0 +1,125 @@
+name: Deploy Web
+
+on:
+  workflow_run:
+    workflows: [ Build ]
+    types: [ completed ]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.head_branch == 'main' ||
+         startsWith(github.event.workflow_run.head_branch, 'features/'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: cloudflare-pages-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+      queue: max
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs['pages-deployment-alias-url'] }}
+
+    steps:
+      - name: Resolve deployment branch
+        id: deployment
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+
+            if (run.event === "push") {
+              if (run.head_repository.full_name !== repository) {
+                throw new Error("A push run did not originate from this repository.");
+              }
+
+              if (run.head_branch === "main") {
+                core.setOutput("branch", "staging");
+              } else if (run.head_branch.startsWith("features/")) {
+                core.setOutput("branch", run.head_branch);
+              } else {
+                throw new Error(`Push branch '${run.head_branch}' is not deployable.`);
+              }
+
+              try {
+                const branch = await github.rest.repos.getBranch({
+                  ...context.repo,
+                  branch: run.head_branch,
+                });
+                core.setOutput(
+                  "should-deploy",
+                  branch.data.commit.sha === run.head_sha ? "true" : "false");
+              } catch (error) {
+                if (error.status === 404) {
+                  core.setOutput("should-deploy", "false");
+                } else {
+                  throw error;
+                }
+              }
+              return;
+            }
+
+            if (run.event !== "pull_request") {
+              throw new Error(`Workflow event '${run.event}' is not deployable.`);
+            }
+
+            const headOwner = run.head_repository.full_name.split("/")[0];
+            const pullRequests = await github.paginate(
+              github.rest.pulls.list,
+              {
+                ...context.repo,
+                state: "open",
+                head: `${headOwner}:${run.head_branch}`,
+                per_page: 100,
+              },
+            );
+            const matchingRepository = pullRequests.filter(
+              pullRequest => pullRequest.head.repo?.full_name === run.head_repository.full_name);
+            if (matchingRepository.length === 0) {
+              core.setOutput("should-deploy", "false");
+              return;
+            }
+            if (matchingRepository.length > 1) {
+              throw new Error(
+                `Expected one open pull request for ${run.head_repository.full_name}:${run.head_branch}, found ${matchingRepository.length}.`);
+            }
+
+            const pullRequest = matchingRepository[0];
+            core.setOutput("branch", `pr-${pullRequest.number}`);
+            core.setOutput(
+              "should-deploy",
+              pullRequest.head.sha === run.head_sha ? "true" : "false");
+
+      - name: Download web artifact
+        if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: web-staging
+          path: staging/web
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Deploy to Cloudflare Pages
+        if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        # Do not add gitHubToken here. Wrangler derives deployments from the workflow ref,
+        # which is main for workflow_run, not the triggering commit/branch.
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy staging/web
+            --project-name=dotnetinternals
+            --branch=${{ steps.deployment.outputs.branch }}
+            --commit-hash=${{ github.event.workflow_run.head_sha }}

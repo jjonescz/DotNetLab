@@ -1,0 +1,236 @@
+name: Promote Release
+
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: Published release tag to promote
+        required: true
+        type: string
+      deploy-web:
+        description: Promote web
+        default: true
+        type: boolean
+      deploy-android:
+        description: Promote Android
+        default: true
+        type: boolean
+      deploy-windows:
+        description: Promote Windows
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: google-play-me.janjones.dotnetlab
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://lab.razor.fyi/
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs['release-tag'] }}
+      DEPLOY_WEB: ${{ github.event_name == 'release' || inputs['deploy-web'] }}
+      DEPLOY_ANDROID: ${{ github.event_name == 'release' || inputs['deploy-android'] }}
+      DEPLOY_WINDOWS: ${{ github.event_name == 'release' || inputs['deploy-windows'] }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Validate release selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOY_WEB" != "true" ] &&
+             [ "$DEPLOY_ANDROID" != "true" ] &&
+             [ "$DEPLOY_WINDOWS" != "true" ]; then
+            echo "Select at least one platform to promote." >&2
+            exit 1
+          fi
+
+          release_json="$(
+            gh release view "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json isDraft,tagName
+          )"
+          jq -e \
+            --arg tag "$RELEASE_TAG" \
+            '.isDraft == false and .tagName == $tag' \
+            <<< "$release_json"
+
+      - name: Download staging artifacts
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit_sha="$(git rev-parse "${RELEASE_TAG}^{commit}")"
+          echo "commit_sha=$commit_sha" >> "$GITHUB_OUTPUT"
+
+          download_staging_artifact() {
+            local workflow="$1"
+            local artifact="$2"
+            local destination="$3"
+            local run_id
+            run_id="$(
+              gh api \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?event=push&head_sha=${commit_sha}&status=completed&per_page=100" \
+                --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
+            )"
+            if [ -z "$run_id" ]; then
+              echo "No successful ${workflow} staging run exists for ${commit_sha}." >&2
+              exit 1
+            fi
+
+            echo "Downloading ${artifact} from ${workflow} run ${run_id}."
+            gh run download "$run_id" \
+              --repo "$GITHUB_REPOSITORY" \
+              --name "$artifact" \
+              --dir "$destination"
+          }
+
+          if [ "$DEPLOY_WEB" = "true" ]; then
+            download_staging_artifact build.yml web-staging staging/web
+          fi
+          if [ "$DEPLOY_ANDROID" = "true" ]; then
+            download_staging_artifact pack-android.yml android-staging staging/android
+          fi
+          if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            download_staging_artifact pack-desktop.yml windows-staging artifacts/AppPackages
+          fi
+
+      - name: Validate staging artifacts
+        id: artifacts
+        env:
+          COMMIT_SHA: ${{ steps.staging.outputs.commit_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOY_WEB" = "true" ]; then
+            test -f staging/web/index.html
+          fi
+
+          if [ "$DEPLOY_ANDROID" = "true" ]; then
+            jq -e \
+              --arg release_tag "$RELEASE_TAG" \
+              --arg commit_sha "$COMMIT_SHA" \
+              '.release_tag == $release_tag and .commit_sha == $commit_sha and
+               (.version_code | type == "number")' \
+              staging/android/staging/metadata.json
+            compgen -G 'staging/android/release_android-arm64/*-Signed.aab' > /dev/null
+          fi
+
+          if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            mapfile -t packages < <(
+              find artifacts/AppPackages -type f \
+                \( -iname '*.appxupload' -o -iname '*.msixupload' \) -print
+            )
+            if [ "${#packages[@]}" -ne 1 ]; then
+              echo "Expected one Windows Store package, found ${#packages[@]}." >&2
+              exit 1
+            fi
+            package_version="$(
+              jq -er \
+                --arg release_tag "$RELEASE_TAG" \
+                --arg commit_sha "$COMMIT_SHA" \
+                'select(.release_tag == $release_tag and .commit_sha == $commit_sha)
+                 | .package_version' \
+                artifacts/AppPackages/staging/metadata.json
+            )"
+            echo "package_version=$package_version" >> "$GITHUB_OUTPUT"
+            if [[ "$(basename "${packages[0]}")" != *"_${package_version}_"* ]]; then
+              echo "The Windows Store package does not match the staged version ${package_version}." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Prepare release notes
+        if: ${{ env.DEPLOY_ANDROID == 'true' || env.DEPLOY_WINDOWS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-notes
+          dotnet run --file eng/pack-desktop.cs -- \
+            --release-tag "$RELEASE_TAG" \
+            --print-release-notes \
+            > release-notes/production.txt
+
+      - name: Verify Cloudflare production branch
+        if: ${{ env.DEPLOY_WEB == 'true' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          production_branch="$(
+            curl --fail --silent --show-error \
+              "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/dotnetinternals" \
+              --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" |
+              jq -er '.result.production_branch'
+          )"
+          if [ "$production_branch" != "main" ]; then
+            echo "Cloudflare production branch is '$production_branch', not 'main'." >&2
+            exit 1
+          fi
+
+      - name: Deploy web to production
+        if: ${{ env.DEPLOY_WEB == 'true' }}
+        id: web
+        uses: cloudflare/wrangler-action@v4
+        # Do not add gitHubToken here. Wrangler would derive the deployment ref from
+        # the workflow ref instead of the selected release commit.
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy staging/web
+            --project-name=dotnetinternals
+            --branch=main
+            --commit-hash=${{ steps.staging.outputs.commit_sha }}
+
+      - name: Promote Android to production
+        if: ${{ env.DEPLOY_ANDROID == 'true' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          dotnet run --file eng/promote-android.cs -- \
+            staging/android/staging/metadata.json \
+            release-notes/production.txt \
+            "$RELEASE_TAG" \
+            "${{ steps.staging.outputs.commit_sha }}"
+
+      - name: Promote Windows package to production
+        if: ${{ env.DEPLOY_WINDOWS == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORE_UPLOAD_ENABLED: "true"
+          STORE_APPLICATION_ID: "9PCPMM329DZT"
+          STORE_COMMIT_SUBMISSION: "true"
+          STORE_PUBLISH_TO_FLIGHT_AND_PRODUCTION: "false"
+          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: |
+          dotnet run --file eng/pack-desktop.cs -- \
+            --skip-build \
+            --release-tag "$RELEASE_TAG"

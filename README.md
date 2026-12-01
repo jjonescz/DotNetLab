@@ -35,16 +35,19 @@ and [Android Play Store](https://play.google.com/store/apps/details?id=me.janjon
 
 ## Development
 
-For prerequisites, see `eng/build.sh` (in short: you need .NET SDK according to `global.json`
-and workloads `wasm-tools wasm-experimental`).
+For prerequisites, see `.github/actions/setup/action.yml`
+(in short: you need .NET SDK according to `global.json`
+and workloads `wasm-tools wasm-experimental maui-android`).
 
 The recommended startup app for development is `src/Server`.
 
 To hit breakpoints, it is recommended to turn off the worker (in app settings).
 
+- `docs`:
+  - [Release process](docs/release-process.md)
 - `eng/BuildTools`: build-time tools.
 - `eng/Wap`: Windows Application Packaging project (for publishing the app to Microsoft Store).
-- `src/Android`: an Android frontend. Needs `maui-android` workload.
+- `src/Android`: an Android frontend.
 - `src/App`: the core app (shared between `Android`/`Desktop`/`WebAssembly` hosts).
 - `src/Compiler`: self-contained project referencing Roslyn/Razor.
   It's reloaded at runtime with a user-chosen version of Roslyn/Razor.
