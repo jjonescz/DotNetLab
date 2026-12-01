@@ -71,7 +71,10 @@ if (string.IsNullOrWhiteSpace(releaseNotes))
 }
 
 var accessToken = await getAccessTokenAsync(serviceAccountJson);
-using var client = new HttpClient();
+using var client = new HttpClient
+{
+    Timeout = TimeSpan.FromMinutes(10),
+};
 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
 var edit = await sendAsync(client, HttpMethod.Post, $"/applications/{packageName}/edits", new JsonObject());
