@@ -67,7 +67,10 @@ To hit breakpoints, it is recommended to turn off the worker (in app settings).
     ```ps1
     dotnet tool restore
     dotnet workload restore
-    dotnet publish ./src/WebAssembly/ && dotnet serve -d ./artifacts/publish/WebAssembly/release/wwwroot/ -o -q
+    dotnet publish ./src/WebAssembly/ -o output -noAutoResponse
+    Get-ChildItem ./output/wwwroot/_framework -Recurse -Filter '*.wasm' | Remove-Item
+    dotnet run --file eng/check-publish-output.cs -- output
+    dotnet serve -d ./output/wwwroot/ -o -q
     ```
 - `src/Worker`: a separate component that can be loaded in a web worker (a separate process in the browser),
   so it does all the CPU-intensive work to avoid lagging the user interface.
