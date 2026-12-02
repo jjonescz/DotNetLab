@@ -2,13 +2,14 @@ name: Deploy Web
 
 on:
   workflow_run:
-    workflows: [ Build ]
+    workflows: [ Publish Web ]
     types: [ completed ]
 
 permissions:
   actions: read
   contents: read
   pull-requests: read
+  statuses: write
 
 jobs:
   deploy:
@@ -100,6 +101,20 @@ jobs:
               "should-deploy",
               pullRequest.head.sha === run.head_sha ? "true" : "false");
 
+      - name: Report pending deployment status
+        if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: context.payload.workflow_run.head_sha,
+              state: "pending",
+              context: "deploy/web",
+              description: "Deploying to Cloudflare Pages",
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
+
       - name: Download web artifact
         if: ${{ steps.deployment.outputs['should-deploy'] == 'true' }}
         uses: actions/download-artifact@v8
@@ -123,3 +138,25 @@ jobs:
             --project-name=dotnetinternals
             --branch=${{ steps.deployment.outputs.branch }}
             --commit-hash=${{ github.event.workflow_run.head_sha }}
+
+      - name: Report final deployment status
+        if: ${{ always() && steps.deployment.outputs['should-deploy'] == 'true' }}
+        uses: actions/github-script@v9
+        env:
+          JOB_STATUS: ${{ job.status }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs['pages-deployment-alias-url'] }}
+        with:
+          script: |
+            const runUrl =
+              `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const success = process.env.JOB_STATUS === "success";
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: context.payload.workflow_run.head_sha,
+              state: success ? "success" : process.env.JOB_STATUS === "cancelled" ? "error" : "failure",
+              context: "deploy/web",
+              description: success
+                ? "Deployed to Cloudflare Pages"
+                : `Deployment ${process.env.JOB_STATUS}`,
+              target_url: success && process.env.DEPLOYMENT_URL ? process.env.DEPLOYMENT_URL : runUrl,
+            });
