@@ -40,6 +40,7 @@ async function onInstall() {
 
             return new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' });
         });
+    assetsRequests.push(new Request('service-worker-assets.js', { cache: 'no-cache' }));
     const cache = await caches.open(cacheName);
     await cache.addAll(assetsRequests);
     
