@@ -1,5 +1,6 @@
 // Cloudflare Pages hosts the precompressed files but does not negotiate them for Blazor.
 const originalFetch = globalThis.fetch;
+const compressedIntegrityByHash = loadCompressedIntegrity();
 
 globalThis.fetch = async function (input, init) {
     const request = new Request(input, init);
@@ -13,13 +14,19 @@ globalThis.fetch = async function (input, init) {
     }
 
     url.pathname += '.gz';
+
+    const compressedIntegrity = await getCompressedIntegrity(request.integrity);
+    if (!compressedIntegrity) {
+        return originalFetch(request);
+    }
+
     let response;
     try {
         response = await originalFetch(new Request(url, {
             cache: request.cache,
             credentials: request.credentials,
             headers: request.headers,
-            integrity: '',
+            integrity: `${compressedIntegrity} ${request.integrity}`,
             method: request.method,
             mode: request.mode,
             redirect: request.redirect,
@@ -33,10 +40,12 @@ globalThis.fetch = async function (input, init) {
             throw error;
         }
 
+        console.warn(`Failed to fetch compressed WASM '${url}', retrying original request.`, error);
         return originalFetch(request);
     }
 
     if (!response.ok) {
+        console.warn(`Compressed WASM '${url}' returned ${response.status}; retrying original request.`);
         return originalFetch(request);
     }
 
@@ -44,61 +53,58 @@ globalThis.fetch = async function (input, init) {
         throw new Error('Compressed WASM response has no body.');
     }
 
-    const responseBytes = new Uint8Array(await response.arrayBuffer());
-    const isGzip = responseBytes.length >= 2 &&
-        responseBytes[0] === 0x1f &&
-        responseBytes[1] === 0x8b;
-    const wasmBytes = isGzip
-        ? await new Response(
-            new Blob([responseBytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-        ).arrayBuffer()
-        : responseBytes.buffer;
-    await verifyIntegrity(wasmBytes, request.integrity);
+    // Fetch transparently decodes Content-Encoding responses.
+    // Otherwise the .gz bytes need local decompression.
+    const contentEncoding = response.headers.get('content-encoding')?.toLowerCase();
+    const wasmStream = contentEncoding?.split(',').some(value => value.trim() === 'gzip')
+        ? response.body
+        : response.body.pipeThrough(new DecompressionStream('gzip'));
 
     const headers = new Headers(response.headers);
     headers.delete('content-encoding');
     headers.delete('content-length');
     headers.set('content-type', 'application/wasm');
-    return new Response(wasmBytes, {
+    return new Response(wasmStream, {
         headers,
         status: response.status,
         statusText: response.statusText,
     });
 };
 
-async function verifyIntegrity(data, integrity) {
+async function getCompressedIntegrity(integrity) {
     if (!integrity) {
-        return;
+        return null;
     }
 
-    const algorithms = [
-        ['sha512', 'SHA-512'],
-        ['sha384', 'SHA-384'],
-        ['sha256', 'SHA-256'],
-    ];
-    for (const [prefix, algorithm] of algorithms) {
-        const hashes = integrity
-            .split(/\s+/)
-            .filter(value => value.startsWith(prefix + '-'))
-            .map(value => value.slice(prefix.length + 1));
-        if (hashes.length === 0) {
-            continue;
+    const map = await compressedIntegrityByHash;
+    for (const hash of integrity.split(/\s+/)) {
+        const compressedHash = map.get(hash);
+        if (compressedHash) {
+            return compressedHash;
         }
-
-        const digest = await crypto.subtle.digest(algorithm, data);
-        const bytes = new Uint8Array(digest);
-        let binary = '';
-        for (const byte of bytes) {
-            binary += String.fromCharCode(byte);
-        }
-
-        const encodedDigest = btoa(binary);
-        if (hashes.includes(encodedDigest)) {
-            return;
-        }
-
-        throw new Error('Decompressed WASM integrity check failed.');
     }
 
-    throw new Error('Decompressed WASM integrity check failed.');
+    return null;
+}
+
+async function loadCompressedIntegrity() {
+    try {
+        const response = await originalFetch('/service-worker-assets.js');
+        if (!response.ok) {
+            console.warn(`Could not load compressed WASM integrity manifest: ${response.status}.`);
+            return new Map();
+        }
+
+        const text = await response.text();
+        const start = text.indexOf('{');
+        const end = text.lastIndexOf(';');
+        const manifest = JSON.parse(text.slice(start, end));
+        return new Map(manifest.assets
+            .filter(asset => asset.compressedHash)
+            .map(asset => [asset.hash, asset.compressedHash]));
+    }
+    catch (error) {
+        console.warn('Could not load compressed WASM integrity manifest.', error);
+        return new Map();
+    }
 }
