@@ -15,8 +15,10 @@ globalThis.fetch = async function (input, init) {
 
     url.pathname += '.gz';
 
-    const compressedIntegrity = await getCompressedIntegrity(request.integrity);
-    if (!compressedIntegrity) {
+    const compressedIntegrity = request.integrity
+        ? await getCompressedIntegrity(request.integrity)
+        : '';
+    if (request.integrity && !compressedIntegrity) {
         return originalFetch(request);
     }
 
@@ -26,7 +28,7 @@ globalThis.fetch = async function (input, init) {
             cache: request.cache,
             credentials: request.credentials,
             headers: request.headers,
-            integrity: `${compressedIntegrity} ${request.integrity}`,
+            integrity: request.integrity ? `${compressedIntegrity} ${request.integrity}` : '',
             method: request.method,
             mode: request.mode,
             redirect: request.redirect,
