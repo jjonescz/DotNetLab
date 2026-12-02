@@ -58,7 +58,9 @@ globalThis.fetch = async function (input, init) {
     // Fetch transparently decodes Content-Encoding responses.
     // Otherwise the .gz bytes need local decompression.
     const contentEncoding = response.headers.get('content-encoding')?.toLowerCase();
-    const wasmStream = contentEncoding?.split(',').some(value => value.trim() === 'gzip')
+    const isDecodedWasm = response.headers.get('x-dotnetlab-wasm-encoding') === 'identity' ||
+        contentEncoding?.split(',').some(value => value.trim() === 'gzip');
+    const wasmStream = isDecodedWasm
         ? response.body
         : response.body.pipeThrough(new DecompressionStream('gzip'));
 

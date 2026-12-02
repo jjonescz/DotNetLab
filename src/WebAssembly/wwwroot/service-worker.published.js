@@ -53,10 +53,14 @@ async function onInstall() {
         const response = await cache.match(request);
         const clonedResponse = response.clone();
         const responseData = await clonedResponse.arrayBuffer();
+        const contentEncoding = clonedResponse.headers.get('content-encoding')?.toLowerCase();
+        const decodedWasm = request.url.endsWith('.wasm.gz') &&
+            contentEncoding?.split(',').some(value => value.trim() === 'gzip');
         const cleanedResponse = new Response(responseData, {
             headers: {
                 'content-type': clonedResponse.headers.get('content-type') ?? '',
                 'content-length': responseData.byteLength.toString(),
+                ...(decodedWasm ? { 'x-dotnetlab-wasm-encoding': 'identity' } : {}),
             },
         });
         await cache.put(request, cleanedResponse);
