@@ -105,6 +105,14 @@
         }
 
         // Load alternative commit info.
+
+        if (AlternativeDependsOnCommitInfo)
+        {
+            // The alternative commit is extracted from the commit message, so wait for it.
+            await Task.WhenAll(tasks);
+            tasks.Clear();
+        }
+
         tasks.Add(LoadAlternativeInfoAsync());
 
         await Task.WhenAll(tasks);
@@ -194,28 +202,41 @@
         };
     }
 
+    private bool AlternativeDependsOnCommitInfo =>
+        AlternativeCommitHash is null &&
+        (AlternativeRepoUrl ?? Commit.RepoUrl) == Commit.RepoUrl;
+
     private async Task LoadAlternativeInfoAsync()
     {
+        var alternativeRepoUrl = AlternativeRepoUrl ?? Commit.RepoUrl;
+        var alternativeCommitHash = AlternativeCommitHash;
+        if (AlternativeDependsOnCommitInfo &&
+            commitInfo is { } info &&
+            Matches(Commit, info))
+        {
+            alternativeCommitHash = VersionUtil.TryExtractMergeSourceCommitHash(info.Message);
+        }
+
         var saveKey = SaveKey + "_AlternativeCommitLink";
         if (alternativeCommit is null)
         {
             alternativeCommit = await LocalStorage.GetItemAsync<AlternativeCommitInfo?>(saveKey);
         }
 
-        if ((AlternativeRepoUrl is null || AlternativeRepoUrl == Commit.RepoUrl) &&
-            (AlternativeCommitHash is null || AlternativeCommitHash == Commit.Hash))
+        if (alternativeRepoUrl == Commit.RepoUrl &&
+            (alternativeCommitHash is null || alternativeCommitHash == Commit.Hash))
         {
             alternativeCommit = null;
         }
         else if (alternativeCommit is { } alt &&
-            alt.Result.RepoUrl == AlternativeRepoUrl &&
-            alt.Result.Hash == AlternativeCommitHash &&
-            Matches(alt.For, commitInfo))
+            alt.Result.RepoUrl == alternativeRepoUrl &&
+            alt.Result.Hash == alternativeCommitHash &&
+            alt.For == Commit)
         {
             // Already loaded.
             return;
         }
-        else if ((AlternativeCommitHash ?? await TryGetSubRepoCommitHashAsync(Commit.Hash, AlternativeRepoUrl!)) is not { } altCommitHash)
+        else if ((alternativeCommitHash ?? await TryGetSubRepoCommitHashAsync(Commit.Hash, alternativeRepoUrl)) is not { } altCommitHash)
         {
             alternativeCommit = null;
         }
@@ -225,7 +246,7 @@
             {
                 Result = new CommitLink
                 {
-                    RepoUrl = AlternativeRepoUrl ?? Commit.RepoUrl,
+                    RepoUrl = alternativeRepoUrl,
                     Hash = altCommitHash,
                 },
                 For = Commit,
