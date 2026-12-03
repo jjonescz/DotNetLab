@@ -10,6 +10,10 @@ namespace DotNetLab.Lab;
 /// Files under <c>https://ci.dot.net/</c> are published by official VMR builds
 /// (see the corresponding Maestro Promotion Build for the list of files being published).
 /// </para>
+/// <para>
+/// GitHub repository files are downloaded directly from raw.githubusercontent.com,
+/// which supports browser CORS requests and does not consume the GitHub REST API quota.
+/// </para>
 /// </remarks>
 internal sealed class SdkDownloader(
     HttpClient client)
@@ -75,8 +79,8 @@ internal sealed class SdkDownloader(
 
         async Task<SdkInfo> getInfoAsync(string version, CommitLink commit)
         {
-            var url = $"https://api.github.com/repos/{sdkRepoOwner}/{sdkRepoName}/contents/{versionDetailsRelativePath}?ref={commit.Hash}";
-            using var response = await SendRawGitHubRequestAsync(url);
+            var url = $"https://raw.githubusercontent.com/{sdkRepoOwner}/{sdkRepoName}/{commit.Hash}/{versionDetailsRelativePath}";
+            using var response = await client.GetAsync(url);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -197,32 +201,24 @@ internal sealed class SdkDownloader(
     {
         using var response = await GetMonoRepoSourceManifestResponseAsync(monoRepoCommitHash);
 
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
 
-        return await response.Content.TryReadFromJsonAsync(LabWorkerJsonContext.Default.SourceManifest);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(LabWorkerJsonContext.Default.SourceManifest);
     }
 
     private Task<HttpResponseMessage> GetMonoRepoSourceManifestResponseAsync(string monoRepoCommitHash)
     {
-        return SendRawGitHubRequestAsync($"https://api.github.com/repos/{monoRepoOwner}/{monoRepoName}/contents/{sourceManifestRelativePath}?ref={monoRepoCommitHash}");
+        return client.GetAsync($"https://raw.githubusercontent.com/{monoRepoOwner}/{monoRepoName}/{monoRepoCommitHash}/{sourceManifestRelativePath}");
     }
 
     private static async Task<string> GetGitHubErrorMessageAsync(HttpResponseMessage response)
     {
         return (await response.Content.TryReadFromJsonAsync(LabWorkerJsonContext.Default.GitHubErrorResponse))?.Message
             ?? $"{(int)response.StatusCode}: {response.ReasonPhrase}";
-    }
-
-    private async Task<HttpResponseMessage> SendRawGitHubRequestAsync(string url)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url.WithCorsProxy())
-        {
-            Headers = { { "Accept", "application/vnd.github.raw" } },
-        };
-        return await client.SendAsync(request);
     }
 }
 
