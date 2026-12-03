@@ -20,7 +20,7 @@ public sealed class NuGetDownloaderTests
             AddEntry(archive, "content/README.txt", "readme");
             AddEntry(archive, "content/readme.txt", "readme");
             AddEntry(archive, "lib/net11.0/Test.dll", "assembly");
-            AddEntry(archive, "lib/net11.0/Test.xml", "documentation");
+            AddEntry(archive, "lib/net11.0/Test.XML", "documentation");
         }
 
         package.Position = 0;
