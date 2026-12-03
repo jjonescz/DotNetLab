@@ -32,10 +32,11 @@ public sealed class NuGetDownloaderTests
             {
                 package.Position = 0;
                 using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
-                using var entry = archive.GetEntry(path)!.Open();
-                using var memory = new MemoryStream();
-                entry.CopyTo(memory);
-                return Task.FromResult(memory.ToArray());
+                var entry = archive.GetEntry(path)!;
+                var bytes = new byte[entry.Length];
+                using var stream = entry.Open();
+                stream.ReadExactly(bytes);
+                return Task.FromResult(bytes);
             });
 
         var assembly = assemblies.Should().ContainSingle().Which;

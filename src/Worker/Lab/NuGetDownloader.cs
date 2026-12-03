@@ -74,8 +74,7 @@ internal static class NuGetUtil
                 ZipArchiveEntry entry = reader.GetEntry(file);
                 using var entryStream = entry.Open();
                 var buffer = new byte[entry.Length];
-                var memoryStream = new MemoryStream(buffer);
-                entryStream.CopyTo(memoryStream);
+                entryStream.ReadExactly(buffer);
 
                 Func<Task<ImmutableArray<byte>>>? documentationLoader = null;
                 string? documentationPath;
@@ -897,11 +896,7 @@ internal sealed class NuGetDownloadablePackageResult
         var nupkgStream = await NupkgStream.Value;
         using var streamLock = await NupkgStreamLock.LockAsync();
         nupkgStream.Position = 0;
-        using var reader = new PackageArchiveReader(nupkgStream, leaveStreamOpen: true);
-        using var entryStream = reader.GetStream(path);
-        using var memoryStream = new MemoryStream();
-        await entryStream.CopyToAsync(memoryStream);
-        return memoryStream.ToArray();
+        return await ReadNupkgFileCoreAsync(nupkgStream, path);
     }
 
     public async Task<byte[]> ReadNupkgFileAsync(string path)
@@ -909,11 +904,17 @@ internal sealed class NuGetDownloadablePackageResult
         var nupkgStream = await NupkgStream.Value;
         using var streamLock = await NupkgStreamLock.LockAsync();
         nupkgStream.Position = 0;
+        return await ReadNupkgFileCoreAsync(nupkgStream, path);
+    }
+
+    private static async Task<byte[]> ReadNupkgFileCoreAsync(Stream nupkgStream, string path)
+    {
         using var reader = new PackageArchiveReader(nupkgStream, leaveStreamOpen: true);
-        using var entryStream = reader.GetStream(path);
-        using var memoryStream = new MemoryStream();
-        await entryStream.CopyToAsync(memoryStream);
-        return memoryStream.ToArray();
+        var entry = reader.GetEntry(path);
+        var buffer = new byte[entry.Length];
+        using var entryStream = entry.Open();
+        await entryStream.ReadExactlyAsync(buffer);
+        return buffer;
     }
 
     private Task<Optional<byte[]>> TryReadZipFileAsync(Func<string, bool> predicate)
