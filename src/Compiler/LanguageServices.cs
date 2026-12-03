@@ -572,6 +572,7 @@ internal sealed class LanguageServices : ILanguageServices
         var position = JsonSerializer.Deserialize(positionJson, BlazorMonacoJsonContext.Default.Position)!;
         try
         {
+            await PrepareDocumentationAsync(document, cancellationToken);
             var text = await document.GetTextAsync(cancellationToken);
             int caretPosition = text.Lines.GetPosition(position.ToLinePosition());
             var context = JsonSerializer.Deserialize(contextJson, BlazorMonacoJsonContext.Default.SignatureHelpContext)!;

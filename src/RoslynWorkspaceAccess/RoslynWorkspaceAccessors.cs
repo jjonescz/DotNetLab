@@ -138,9 +138,11 @@ public static class RoslynWorkspaceAccessors
             Signatures = bestItems.Items.SelectAsArray(i => new SignatureInformation
             {
                 Label = getSignatureText(i),
-                Parameters = i.Parameters.SelectAsArray(static p => new ParameterInformation
+                Documentation = i.DocumentationFactory(cancellationToken).GetFullText().Trim(),
+                Parameters = i.Parameters.SelectAsArray(p => new ParameterInformation
                 {
                     Label = p.Name,
+                    Documentation = p.DocumentationFactory(cancellationToken).GetFullText().Trim(),
                 }),
                 ActiveParameter = bestItems.SemanticParameterIndex,
             }),
