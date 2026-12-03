@@ -87,6 +87,7 @@ public sealed class SignatureHelp
 public readonly struct SignatureInformation
 {
     public required string Label { get; init; }
+    public string? Documentation { get; init; }
     public int? ActiveParameter { get; init; }
     public required ImmutableArray<ParameterInformation> Parameters { get; init; }
 }
@@ -94,6 +95,7 @@ public readonly struct SignatureInformation
 public readonly struct ParameterInformation
 {
     public required string Label { get; init; }
+    public string? Documentation { get; init; }
 }
 
 public sealed class SignatureHelpContext

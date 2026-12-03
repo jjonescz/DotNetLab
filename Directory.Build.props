@@ -8,13 +8,13 @@
     <AssemblyName>DotNetLab.$([System.IO.Path]::GetFileName(`$(MSBuildProjectDirectory)`))</AssemblyName>
     <TestingPlatformShowTestsFailure>true</TestingPlatformShowTestsFailure>
     <Features>$(Features);use-roslyn-tokenizer=true</Features>
-    <CompressionEnabled>false</CompressionEnabled>
     <LangVersion>preview</LangVersion>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <Deterministic>true</Deterministic>
     <ArtifactsPath Condition="'$(FileBasedProgram)' != 'true'">$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
     <SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>
+    <RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources>
     <CustomAfterBlazorWebAssemblySdkTargets>$(MSBuildThisFileDirectory)eng\BlazorWasmIncrementalWorkaround.targets</CustomAfterBlazorWebAssemblySdkTargets>
 
     <CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>true</CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>

@@ -24,7 +24,6 @@ internal sealed class CompilerProxy(
 
     private readonly ConcurrentDictionary<string, LoadedAssembly> builtInAssemblyCache = [];
     private LoadedCompiler? loaded;
-    private int iteration;
 
     public async Task<CompiledAssembly> CompileAsync(CompilationInput input)
     {
@@ -34,7 +33,8 @@ internal sealed class CompilerProxy(
         {
             // NOTE: Only explicit compilation should load the compiler.
             //       Until then, language services use the previously-loaded compiler.
-            if (loaded is null || dependencyRegistry.Iteration != iteration)
+            if (loaded is null ||
+                loaded.DependencyRegistryIteration != dependencyRegistry.Iteration)
             {
                 var previousIteration = dependencyRegistry.Iteration;
                 var currentlyLoaded = await LoadCompilerAsync(onlyLoadBuiltInCompiler: false);
@@ -45,7 +45,6 @@ internal sealed class CompilerProxy(
                         loaded?.Dispose();
                         loaded = currentlyLoaded;
                         currentlyLoaded = null;
-                        iteration = dependencyRegistry.Iteration;
                     }
                     else
                     {
@@ -195,9 +194,12 @@ internal sealed class CompilerProxy(
     private async Task<LoadedCompiler> LoadCompilerAsync(bool onlyLoadBuiltInCompiler)
     {
         ImmutableDictionary<string, LoadedAssembly>? assemblies = null;
+        var registryIteration = dependencyRegistry.Iteration;
+        var registryIsEmpty = dependencyRegistry.IsEmpty;
+        var loadBuiltInCompiler = onlyLoadBuiltInCompiler || registryIsEmpty;
 
         AssemblyLoadContext alc;
-        if (onlyLoadBuiltInCompiler || dependencyRegistry.IsEmpty)
+        if (loadBuiltInCompiler)
         {
             // Load the built-in compiler.
             alc = AssemblyLoadContext.Default;
@@ -219,7 +221,19 @@ internal sealed class CompilerProxy(
             var languageServicesType = compilerAssembly.GetType("DotNetLab.LanguageServices")!;
             return (ILanguageServices)ActivatorUtilities.CreateInstance(serviceProvider, languageServicesType, [compiler, this])!;
         });
-        return new() { LoadContext = alc, Compiler = compiler, LanguageServices = languageServices, Assemblies = assemblies };
+        return new()
+        {
+            LoadContext = alc,
+            Compiler = compiler,
+            LanguageServices = languageServices,
+            Assemblies = assemblies,
+            DependencyRegistryIteration = !loadBuiltInCompiler || registryIsEmpty
+                ? registryIteration
+                // If we are forced to load the built-in compiler (for language services),
+                // make sure it won't match dependency registry (unless that's empty),
+                // or the next compilation would incorrectly reuse the `loaded` compiler.
+                : null,
+        };
     }
 
     private sealed class LoadedCompiler : IDisposable
@@ -227,6 +241,7 @@ internal sealed class CompilerProxy(
         public required AssemblyLoadContext LoadContext { get; init; }
         public required ICompiler Compiler { get; init; }
         public required Lazy<ILanguageServices> LanguageServices { get; init; }
+        public required int? DependencyRegistryIteration { get; init; }
 
         /// <summary>
         /// If a custom (not the built-in) compiler version is required, its assemblies will be loaded here.

@@ -1854,6 +1854,106 @@ public sealed class LanguageServiceTests
     }
 
     [TestMethod]
+    public async Task Hover_Documentation()
+    {
+        var consoleReference = RefAssemblies.All.Single(static a => a.Name == "System.Console");
+        consoleReference.Documentation.IsDefault.Should().BeTrue();
+        consoleReference.DocumentationResourceName.Should().Be("doc:System.Console");
+
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiler = services.GetRequiredService<CompilerProxy>();
+        var languageServices = await compiler.GetLanguageServicesAsync();
+        var file = "test.cs";
+        await languageServices.OnDidChangeWorkspaceAsync([new(file, file) { NewContent = "System.Console.WriteLine();" }]);
+
+        var positionJson = JsonSerializer.Serialize(
+            new Position { LineNumber = 1, Column = 18 },
+            BlazorMonacoJsonContext.Default.Position);
+        var hover = await languageServices.ProvideHoverAsync(
+            file,
+            positionJson,
+            TestContext.CancellationToken);
+
+        hover.Should().Contain("Writes the current line terminator to the standard output stream");
+    }
+
+    [TestMethod]
+    public async Task Hover_Documentation_Package()
+    {
+        var input = new CompilationInput(new(
+        [
+            new()
+            {
+                FileName = "test.cs",
+                Text = """
+                    #:package System.CommandLine@3.0.0-rtm.26480.113
+                    using System.CommandLine;
+                    _ = typeof(Command);
+                    _ = new Command("test");
+                    """,
+            },
+        ]));
+
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiler = services.GetRequiredService<CompilerProxy>();
+        var languageServices = await compiler.GetLanguageServicesAsync();
+        await languageServices.OnDidChangeWorkspaceAsync(ToModelInfos(input));
+
+        var compiled = await compiler.CompileAsync(input);
+        compiled.NumErrors.Should().Be(0);
+        await languageServices.OnCompilationFinishedAsync();
+
+        var uri = CompiledAssembly.GetInputModelUri("test.cs", guidOverride: uriGuidOverride);
+        var signaturePositionJson = JsonSerializer.Serialize(
+            new Position { LineNumber = 4, Column = 17 },
+            BlazorMonacoJsonContext.Default.Position);
+        var signatureContextJson = JsonSerializer.Serialize(
+            new SignatureHelpContext { TriggerKind = SignatureHelpTriggerKind.Invoke, IsRetrigger = false },
+            BlazorMonacoJsonContext.Default.SignatureHelpContext);
+        var signatureHelpJson = await languageServices.ProvideSignatureHelpAsync(
+            uri,
+            signaturePositionJson,
+            signatureContextJson,
+            TestContext.CancellationToken);
+        var signatureHelp = JsonSerializer.Deserialize(
+            signatureHelpJson!,
+            BlazorMonacoJsonContext.Default.SignatureHelp);
+
+        signatureHelp!.Signatures.Should().NotBeEmpty()
+            .And.Contain(static signature => !string.IsNullOrWhiteSpace(signature.Documentation));
+        signatureHelp.Signatures.SelectMany(static signature => signature.Parameters).Should()
+            .Contain(static parameter => !string.IsNullOrWhiteSpace(parameter.Documentation));
+
+        var completionJson = await languageServices.ProvideCompletionItemsAsync(
+            uri,
+            new() { LineNumber = 3, Column = 19 },
+            new() { TriggerKind = BlazorMonaco.Languages.CompletionTriggerKind.Invoke },
+            TestContext.CancellationToken);
+        var completionList = JsonSerializer.Deserialize(
+            completionJson,
+            BlazorMonacoJsonContext.Default.MonacoCompletionList);
+        var commandCompletion = completionList!.Suggestions.Single(static item => item.Label == "Command");
+        var resolvedCompletionJson = await languageServices.ResolveCompletionItemAsync(
+            commandCompletion,
+            TestContext.CancellationToken);
+        var resolvedCompletion = JsonSerializer.Deserialize(
+            resolvedCompletionJson!,
+            BlazorMonacoJsonContext.Default.MonacoCompletionItem);
+        resolvedCompletion!.Documentation.Should().Contain(
+            "Represents a specific action that the application performs");
+
+        var positionJson = JsonSerializer.Serialize(
+            new Position { LineNumber = 3, Column = 15 },
+            BlazorMonacoJsonContext.Default.Position);
+        var hover = await languageServices.ProvideHoverAsync(
+            uri,
+            positionJson,
+            TestContext.CancellationToken);
+
+        hover.Should().Contain("Represents a specific action that the application performs");
+    }
+
+    [TestMethod]
     public async Task SignatureHelp()
     {
         var services = WorkerServices.CreateTest(TestContext);
@@ -1861,7 +1961,12 @@ public sealed class LanguageServiceTests
         var languageServices = await compiler.GetLanguageServicesAsync();
         var code = """
             C.M();
-            class C { public static void M(int x) { } }
+            class C
+            {
+                /// <summary>Does work.</summary>
+                /// <param name="x">The amount of work.</param>
+                public static void M(int x) { }
+            }
             """;
         var file = "test.cs";
         await languageServices.OnDidChangeWorkspaceAsync([new(file, file) { NewContent = code }]);
@@ -1871,8 +1976,11 @@ public sealed class LanguageServiceTests
         var signatureHelpJson = await languageServices.ProvideSignatureHelpAsync(file, positionJson, contextJson, TestContext.CancellationToken);
         var signatureHelp = JsonSerializer.Deserialize(signatureHelpJson!, BlazorMonacoJsonContext.Default.SignatureHelp);
 
-        signatureHelp!.Signatures.Should().ContainSingle()
-            .Which.Label.Should().Be("void C.M(int x)");
+        var signature = signatureHelp!.Signatures.Should().ContainSingle().Which;
+        signature.Label.Should().Be("void C.M(int x)");
+        signature.Documentation.Should().Contain("Does work.");
+        signature.Parameters.Should().ContainSingle()
+            .Which.Documentation.Should().Contain("The amount of work.");
     }
 
     private sealed class CountingNuGetDownloader(INuGetDownloader inner) : INuGetDownloader
