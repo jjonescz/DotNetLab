@@ -88,6 +88,8 @@
 
         using var _ = await loading.LockAsync();
 
+        var tasks = new List<Task>();
+
         // Load commit info from storage (cached) or the web unless already loaded.
         if (!Matches(Commit, commitInfo))
         {
@@ -98,12 +100,21 @@
             }
             else
             {
-                await LoadCommitInfoAsync();
+                tasks.Add(LoadCommitInfoAsync());
             }
         }
 
         // Load alternative commit info.
-        await LoadAlternativeInfoAsync();
+        if (AlternativeDependsOnCommitInfo)
+        {
+            // The alternative commit is extracted from the commit message, so wait for it.
+            await Task.WhenAll(tasks);
+            tasks.Clear();
+        }
+
+        tasks.Add(LoadAlternativeInfoAsync());
+
+        await Task.WhenAll(tasks);
 
         async Task<CommitInfo?> tryLoadCachedAsync()
         {
@@ -190,13 +201,15 @@
         };
     }
 
+    private bool AlternativeDependsOnCommitInfo =>
+        AlternativeCommitHash is null &&
+        (AlternativeRepoUrl ?? Commit.RepoUrl) == Commit.RepoUrl;
+
     private async Task LoadAlternativeInfoAsync()
     {
         var alternativeRepoUrl = AlternativeRepoUrl ?? Commit.RepoUrl;
         var alternativeCommitHash = AlternativeCommitHash;
-
-        if (alternativeCommitHash is null &&
-            alternativeRepoUrl == Commit.RepoUrl &&
+        if (AlternativeDependsOnCommitInfo &&
             commitInfo is { } info &&
             Matches(Commit, info))
         {
