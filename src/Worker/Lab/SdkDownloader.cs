@@ -84,7 +84,7 @@ internal sealed class SdkDownloader(
 
             if (!response.IsSuccessStatusCode)
             {
-                var errorMessage = await GetGitHubErrorMessageAsync(response);
+                var errorMessage = await GetRawGitHubErrorMessageAsync(response);
                 throw new InvalidOperationException($"Failed to get version details for .NET SDK version '{version}' ({commit.ShortHash}): {errorMessage}");
             }
 
@@ -116,7 +116,7 @@ internal sealed class SdkDownloader(
             {
                 // Do not fall back to dotnet/sdk for other errors (e.g., rate limiting)
                 // since that would just result in a misleading "not found" error.
-                var errorMessage = await GetGitHubErrorMessageAsync(response);
+                var errorMessage = await GetRawGitHubErrorMessageAsync(response);
                 throw new InvalidOperationException($"Failed to get source manifest for .NET SDK version '{version}' ({commit.ShortHash}): {errorMessage}");
             }
 
@@ -214,10 +214,15 @@ internal sealed class SdkDownloader(
         return client.GetAsync($"https://raw.githubusercontent.com/{monoRepoOwner}/{monoRepoName}/{monoRepoCommitHash}/{sourceManifestRelativePath}");
     }
 
-    private static async Task<string> GetGitHubErrorMessageAsync(HttpResponseMessage response)
+    /// <summary>
+    /// raw.githubusercontent.com returns plain-text errors like <c>404: Not Found</c>.
+    /// </summary>
+    private static async Task<string> GetRawGitHubErrorMessageAsync(HttpResponseMessage response)
     {
-        return (await response.Content.TryReadFromJsonAsync(LabWorkerJsonContext.Default.GitHubErrorResponse))?.Message
-            ?? $"{(int)response.StatusCode}: {response.ReasonPhrase}";
+        var body = (await response.Content.ReadAsStringAsync()).Trim();
+        return body is { Length: > 0 and <= 200 }
+            ? body
+            : $"{(int)response.StatusCode}: {response.ReasonPhrase}";
     }
 }
 
@@ -333,11 +338,6 @@ internal readonly struct DotNetReleaseIndex
     {
         public required string Version { get; init; }
     }
-}
-
-internal sealed class GitHubErrorResponse
-{
-    public string? Message { get; init; }
 }
 
 internal sealed class NuGetVersionListResponse
