@@ -27,11 +27,21 @@ public sealed class NuGetDownloaderTests
         var assemblies = await NuGetUtil.GetAssembliesFromNupkgAsync(
             package,
             new SingleLevelNuGetDllFilter("lib", 2),
-            "Test@1.0.0");
+            "Test@1.0.0",
+            path =>
+            {
+                package.Position = 0;
+                using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+                using var entry = archive.GetEntry(path)!.Open();
+                using var memory = new MemoryStream();
+                entry.CopyTo(memory);
+                return Task.FromResult(memory.ToArray());
+            });
 
         var assembly = assemblies.Should().ContainSingle().Which;
         assembly.Name.Should().Be("Test");
-        Encoding.UTF8.GetString(assembly.Documentation.AsSpan()).Should().Be("documentation");
+        var documentation = await assembly.DocumentationLoader!();
+        Encoding.UTF8.GetString(documentation.AsSpan()).Should().Be("documentation");
     }
 
     [TestMethod]

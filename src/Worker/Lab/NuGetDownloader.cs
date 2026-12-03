@@ -54,7 +54,11 @@ internal static class NuGetUtil
         }
     }
 
-    internal static async Task<ImmutableArray<LoadedAssembly>> GetAssembliesFromNupkgAsync(Stream nupkgStream, NuGetDllFilter dllFilter, string forPackage)
+    internal static async Task<ImmutableArray<LoadedAssembly>> GetAssembliesFromNupkgAsync(
+        Stream nupkgStream,
+        NuGetDllFilter dllFilter,
+        string forPackage,
+        Func<string, Task<byte[]>>? readDocumentationAsync = null)
     {
         using var zipArchive = await ZipArchive.CreateAsync(nupkgStream, ZipArchiveMode.Read, leaveOpen: true, entryNameEncoding: null);
         using var reader = new PackageArchiveReader(zipArchive);
@@ -73,21 +77,25 @@ internal static class NuGetUtil
                 var memoryStream = new MemoryStream(buffer);
                 entryStream.CopyTo(memoryStream);
 
-                ImmutableArray<byte> documentation = default;
-                if (fileLookup?.TryGetValue(Path.ChangeExtension(file, ".xml"), out var documentationFile) == true)
+                Func<Task<ImmutableArray<byte>>>? documentationLoader = null;
+                string? documentationPath;
+                if (fileLookup?.ContainsKey(documentationPath = Path.ChangeExtension(file, ".xml")) == true)
                 {
-                    entry = reader.GetEntry(documentationFile);
-                    using var documentationStream = entry.Open();
-                    var documentationBytes = new byte[entry.Length];
-                    documentationStream.ReadExactly(documentationBytes);
-                    documentation = ImmutableCollectionsMarshal.AsImmutableArray(documentationBytes);
+                    documentationLoader = readDocumentationAsync == null
+                        ? null
+                        : new Func<Task<ImmutableArray<byte>>>(async () =>
+                            ImmutableCollectionsMarshal.AsImmutableArray(
+                                await readDocumentationAsync(documentationPath)))
+                            // On failure, we return an empty doc which roslyn caches,
+                            // hence we can memoize even failures (retries would not be useful).
+                            .Memoize();
                 }
 
                 return new LoadedAssembly()
                 {
                     Name = Path.GetFileNameWithoutExtension(file),
                     Data = ImmutableCollectionsMarshal.AsImmutableArray(buffer),
-                    Documentation = documentation,
+                    DocumentationLoader = documentationLoader,
                     Format = AssemblyDataFormat.Dll,
                 };
             })
@@ -896,6 +904,18 @@ internal sealed class NuGetDownloadablePackageResult
         return memoryStream.ToArray();
     }
 
+    public async Task<byte[]> ReadNupkgFileAsync(string path)
+    {
+        var nupkgStream = await NupkgStream.Value;
+        using var streamLock = await NupkgStreamLock.LockAsync();
+        nupkgStream.Position = 0;
+        using var reader = new PackageArchiveReader(nupkgStream, leaveStreamOpen: true);
+        using var entryStream = reader.GetStream(path);
+        using var memoryStream = new MemoryStream();
+        await entryStream.CopyToAsync(memoryStream);
+        return memoryStream.ToArray();
+    }
+
     private Task<Optional<byte[]>> TryReadZipFileAsync(Func<string, bool> predicate)
     {
         return TryUseRangeRequestsAsync<byte[]>(async (zipReader, zipDirectory) =>
@@ -1294,7 +1314,11 @@ internal sealed class NuGetDownloadablePackage(
         var nupkgStream = await result.NupkgStream.Value;
         using var streamLock = await result.NupkgStreamLock.LockAsync();
         nupkgStream.Position = 0;
-        return await NuGetUtil.GetAssembliesFromNupkgAsync(nupkgStream, dllFilter, forPackage);
+        return await NuGetUtil.GetAssembliesFromNupkgAsync(
+            nupkgStream,
+            dllFilter,
+            forPackage,
+            result.ReadNupkgFileAsync);
     }
 }
 
