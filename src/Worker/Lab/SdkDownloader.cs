@@ -201,13 +201,12 @@ internal sealed class SdkDownloader(
     {
         using var response = await GetMonoRepoSourceManifestResponseAsync(monoRepoCommitHash);
 
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        if (!response.IsSuccessStatusCode)
         {
             return null;
         }
 
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync(LabWorkerJsonContext.Default.SourceManifest);
+        return await response.Content.TryReadFromJsonAsync(LabWorkerJsonContext.Default.SourceManifest);
     }
 
     private Task<HttpResponseMessage> GetMonoRepoSourceManifestResponseAsync(string monoRepoCommitHash)
