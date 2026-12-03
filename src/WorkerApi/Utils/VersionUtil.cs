@@ -12,6 +12,9 @@ public static partial class VersionUtil
     [GeneratedRegex(@"https:\/\/github\.com\/(?<owner>[^\/\s]+)\/(?<repo>[^\/\s]+)\/commit\/(?<hash>[a-fA-F0-9]{7,40})", RegexOptions.IgnoreCase)]
     private static partial Regex GitHubCommitUrlPattern { get; }
 
+    [GeneratedRegex(@"^Merge (?<hash>[a-fA-F0-9]{40}) into [a-fA-F0-9]{40}$")]
+    private static partial Regex MergeCommitMessagePattern { get; }
+
     public static CommitLink CurrentCommit => field ??= new()
     {
         RepoUrl = "https://github.com/jjonescz/DotNetLab",
@@ -58,6 +61,13 @@ public static partial class VersionUtil
         }
 
         return null;
+    }
+
+    public static string? TryExtractMergeSourceCommitHash(string? message)
+    {
+        return message != null && MergeCommitMessagePattern.Match(message) is { Success: true } match
+            ? match.Groups["hash"].Value
+            : null;
     }
 
     private static string? GetCurrentCommitHash()
