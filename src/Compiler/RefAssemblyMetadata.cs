@@ -1,4 +1,5 @@
 ﻿using Microsoft.CodeAnalysis;
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -6,8 +7,11 @@ namespace DotNetLab;
 
 internal static class RefAssemblyMetadata
 {
+    private const string compilerDocumentationResourcePrefix = "compiler-doc:";
     private static readonly Lazy<ImmutableArray<PortableExecutableReference>> all = new(() => Create(RefAssemblies.All));
     private static readonly ConditionalWeakTable<MetadataReference, AsyncDocumentationProvider> asyncDocumentationProviders = new();
+    private static readonly FrozenSet<string> compilerDocumentationResourceNames =
+        typeof(RefAssemblyMetadata).Assembly.GetManifestResourceNames().ToFrozenSet(StringComparer.Ordinal);
 
     public static ImmutableArray<PortableExecutableReference> All => all.Value;
 
@@ -50,6 +54,49 @@ internal static class RefAssemblyMetadata
         }
 
         return builder.DrainToImmutable();
+    }
+
+    public static PortableExecutableReference CreateCompilerReference(string assemblyName, PathOrData source)
+    {
+        return source switch
+        {
+            string path => MetadataReference.CreateFromFile(path,
+                documentation: createDocumentationProvider(path)),
+            ImmutableArray<byte> bytes => AssemblyMetadata.CreateFromImage(bytes)
+                .GetReference(createDocumentationProvider(), filePath: assemblyName + ".dll", display: assemblyName + ".dll"),
+        };
+
+        DocumentationProvider? createDocumentationProvider(string? assemblyPath = null)
+        {
+            if (assemblyPath is not null && findDocumentationPath(assemblyPath) is { } documentationPath)
+            {
+                return XmlDocumentationProvider.CreateFromFile(documentationPath);
+            }
+
+            var resourceName = compilerDocumentationResourcePrefix + assemblyName;
+            return compilerDocumentationResourceNames.Contains(resourceName)
+                ? new ManifestResourceDocumentationProvider(resourceName, typeof(RefAssemblyMetadata).Assembly)
+                : null;
+        }
+
+        static string? findDocumentationPath(string assemblyPath)
+        {
+            var expectedPath = Path.ChangeExtension(assemblyPath, ".xml");
+            if (File.Exists(expectedPath))
+            {
+                return expectedPath;
+            }
+
+            var directory = Path.GetDirectoryName(assemblyPath) is { Length: > 0 } directoryPath
+                ? directoryPath
+                : Directory.GetCurrentDirectory();
+            var expectedFileName = Path.GetFileName(expectedPath);
+            return Directory.EnumerateFiles(directory)
+                .FirstOrDefault(path => string.Equals(
+                    Path.GetFileName(path),
+                    expectedFileName,
+                    StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     public static async Task<ImmutableArray<Exception>> PrepareDocumentationAsync(
@@ -111,26 +158,27 @@ internal static class RefAssemblyMetadata
         public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
     }
 
-    private sealed class ManifestResourceDocumentationProvider(string resourceName) : XmlDocumentationProvider
+    private sealed class ManifestResourceDocumentationProvider(
+        string resourceName,
+        System.Reflection.Assembly? resourceAssembly = null) : XmlDocumentationProvider
     {
         private string ResourceName { get; } = resourceName;
+        private System.Reflection.Assembly ResourceAssembly { get; } = resourceAssembly ?? typeof(RefAssemblies).Assembly;
 
         protected override Stream GetSourceStream(CancellationToken cancellationToken)
         {
-            return typeof(RefAssemblies).Assembly.GetManifestResourceStream(ResourceName)
+            return ResourceAssembly.GetManifestResourceStream(ResourceName)
                 ?? throw new InvalidOperationException($"Did not find resource '{ResourceName}'.");
         }
 
         public override bool Equals(object? obj)
         {
             return obj is ManifestResourceDocumentationProvider other &&
-                ResourceName == other.ResourceName;
+                ResourceName == other.ResourceName &&
+                ResourceAssembly == other.ResourceAssembly;
         }
 
-        public override int GetHashCode()
-        {
-            return ResourceName.GetHashCode();
-        }
+        public override int GetHashCode() => HashCode.Combine(ResourceName, ResourceAssembly);
     }
 }
 

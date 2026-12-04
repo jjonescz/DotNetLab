@@ -1954,6 +1954,74 @@ public sealed class LanguageServiceTests
     }
 
     [TestMethod]
+    public async Task Hover_Documentation_Configuration()
+    {
+        var input = new CompilationInput(new(
+        [
+            new()
+            {
+                FileName = "test.cs",
+                Text = "class C;",
+            },
+        ]))
+        {
+            Configuration = """
+                _ = CSharpCompilation.Create("test");
+                Config.CSharpCompilationOptions(options =>
+                {
+                    _ = options.AllowUnsafe;
+                    return options;
+                });
+                """,
+        };
+
+        var services = WorkerServices.CreateTest(TestContext, configureServices: static services =>
+            services.Configure<CompilerProxyOptions>(options => options.LoadAssembliesFromDisk = true));
+        var compiler = services.GetRequiredService<CompilerProxy>();
+        var languageServices = await compiler.GetLanguageServicesAsync();
+        var compiled = await compiler.CompileAsync(input);
+        compiled.NumErrors.Should().Be(0);
+        await languageServices.OnCompilationFinishedAsync();
+        await languageServices.OnDidChangeWorkspaceAsync(ToModelInfos(input));
+
+        var uri = CompiledAssembly.GetInputModelUri(
+            CompiledAssembly.ConfigurationFileName,
+            guidOverride: uriGuidOverride);
+
+        var signaturePositionJson = JsonSerializer.Serialize(
+            new Position { LineNumber = 1, Column = 31 },
+            BlazorMonacoJsonContext.Default.Position);
+        var signatureContextJson = JsonSerializer.Serialize(
+            new SignatureHelpContext { TriggerKind = SignatureHelpTriggerKind.Invoke, IsRetrigger = false },
+            BlazorMonacoJsonContext.Default.SignatureHelpContext);
+        var signatureHelpJson = await languageServices.ProvideSignatureHelpAsync(
+            uri,
+            signaturePositionJson,
+            signatureContextJson,
+            TestContext.CancellationToken);
+        var signatureHelp = JsonSerializer.Deserialize(
+            signatureHelpJson!,
+            BlazorMonacoJsonContext.Default.SignatureHelp);
+
+        signatureHelp!.Signatures.Should()
+            .Contain(signature => signature.Documentation != null &&
+                signature.Documentation.Contains("Creates a new compilation from scratch"));
+        signatureHelp.Signatures.SelectMany(static signature => signature.Parameters).Should()
+            .Contain(parameter => parameter.Documentation != null &&
+                parameter.Documentation.Contains("Simple assembly name"));
+
+        var positionJson = JsonSerializer.Serialize(
+            new Position { LineNumber = 4, Column = 18 },
+            BlazorMonacoJsonContext.Default.Position);
+        var hover = await languageServices.ProvideHoverAsync(
+            uri,
+            positionJson,
+            TestContext.CancellationToken);
+
+        hover.Should().Contain("Allow unsafe regions");
+    }
+
+    [TestMethod]
     public async Task SignatureHelp()
     {
         var services = WorkerServices.CreateTest(TestContext);
