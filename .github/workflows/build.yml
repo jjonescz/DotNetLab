@@ -70,6 +70,33 @@ jobs:
             *.binlog
             **/TestResults/*.*
 
+  check-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Build Release APK
+        run: dotnet build src/Android -c Release -r android-arm64 -p:AndroidPackageFormat=apk -bl:android.binlog
+
+      - name: Test Android assembly store
+        run: >
+          dotnet test --project test/UnitTests --report-trx
+          --filter "FullyQualifiedName~AndroidAssemblyStoreTests"
+          --test-parameter AndroidApk=${{ github.workspace }}/artifacts/bin/Android/release_android-arm64/me.janjones.dotnetlab-Signed.apk
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-android-assembly-store
+          path: |
+            android.binlog
+            **/TestResults/*.*
+
   # Verify it's possible to run tests in WSL (e.g., from Visual Studio),
   # since some tests (e.g., TemplateCacheTests) are only enabled on Linux.
   test-windows-built-unit-tests-on-linux:

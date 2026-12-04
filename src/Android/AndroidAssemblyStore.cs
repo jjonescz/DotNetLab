@@ -24,7 +24,9 @@ internal sealed class AndroidAssemblyStore
     private const uint Lz4Magic = 0x5A4C4158; // "XALZ"
     private const uint HeaderSize = 5 * sizeof(uint);
 
+#if ANDROID
     private static readonly Lazy<AndroidAssemblyStore?> instance = new(Open);
+#endif
 
     private readonly string filePath;
     private readonly long storeOffset;
@@ -37,12 +39,16 @@ internal sealed class AndroidAssemblyStore
         this.entries = entries;
     }
 
+#if ANDROID
     public static Task<ImmutableArray<byte>> LoadAsync(string assemblyName)
     {
         return Task.Run(() => instance.Value?.TryLoad($"{assemblyName}.dll") ?? default);
     }
+#endif
 
-    private ImmutableArray<byte> TryLoad(string fileName)
+    internal IEnumerable<string> AssemblyFileNames => entries.Keys;
+
+    internal ImmutableArray<byte> TryLoad(string fileName)
     {
         if (!entries.TryGetValue(fileName, out var entry))
         {
@@ -81,6 +87,7 @@ internal sealed class AndroidAssemblyStore
         return ImmutableCollectionsMarshal.AsImmutableArray(data);
     }
 
+#if ANDROID
     private static AndroidAssemblyStore? Open()
     {
         var abi = RuntimeInformation.ProcessArchitecture switch
@@ -97,10 +104,16 @@ internal sealed class AndroidAssemblyStore
             return null;
         }
 
+        return Open(appInfo.NativeLibraryDir, [appInfo.SourceDir, .. appInfo.SplitSourceDirs ?? []], abi);
+    }
+#endif
+
+    internal static AndroidAssemblyStore? Open(string? nativeLibraryDir, IEnumerable<string?> apks, string abi)
+    {
         string[] fileNames = ["libassembly-store.so", $"libassemblies.{abi}.blob.so"];
 
         // Native libraries might be extracted on disk.
-        if (appInfo.NativeLibraryDir is { } nativeLibraryDir)
+        if (nativeLibraryDir is not null)
         {
             foreach (var fileName in fileNames)
             {
@@ -113,7 +126,6 @@ internal sealed class AndroidAssemblyStore
         }
 
         // Otherwise, they are stored uncompressed in the base APK or in an ABI split APK.
-        IEnumerable<string?> apks = [appInfo.SourceDir, .. appInfo.SplitSourceDirs ?? []];
         foreach (var apk in apks)
         {
             if (apk is null || !File.Exists(apk))
