@@ -380,7 +380,15 @@ public static partial class Util
         }
 
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(assemblyName));
-        return assembly.Location;
+
+        var location = assembly.Location;
+        if (string.IsNullOrEmpty(location))
+        {
+            throw new InvalidOperationException(
+                $"Assembly '{assemblyName}' has no disk path (Assembly.Location is empty).");
+        }
+
+        return location;
     }
 
     public static string GetFirstLine(this string text)

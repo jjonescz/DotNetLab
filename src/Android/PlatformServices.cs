@@ -126,6 +126,7 @@ internal sealed class AndroidWorkerConfigurer : IWorkerConfigurer
         {
             options.AssembliesAreAlwaysInDllFormat = true;
             options.LoadAssembliesFromDisk = true;
+            options.BuiltInAssemblyProvider = AndroidAssemblyStore.LoadAsync;
         });
     }
 }

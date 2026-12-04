@@ -47,5 +47,6 @@
   </ItemGroup>
 
   <Import Project="..\..\eng\AppEntryPoint.targets" />
+  <Import Project="..\..\eng\CompressedWasmPublish.targets" />
 
 </Project>
