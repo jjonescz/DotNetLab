@@ -21,4 +21,25 @@
     <ProjectReference Include="..\Shared\Shared.csproj" />
   </ItemGroup>
 
+  <Target Name="AddCompilerDocumentationResources" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.common\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.CSharp.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.visualbasic\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.VisualBasic.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.workspaces.common\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.Workspaces.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp.workspaces\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.CSharp.Workspaces.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.visualbasic.workspaces\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.VisualBasic.Workspaces.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.features\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.Features.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp.features\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.CSharp.Features.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.visualbasic.features\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.VisualBasic.Features.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.scripting.common\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.Scripting.xml" />
+      <_CompilerDocumentationToEmbed Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp.scripting\$(RoslynVersion)\lib\netstandard2.0\Microsoft.CodeAnalysis.CSharp.Scripting.xml" />
+      <EmbeddedResource
+        Include="@(_CompilerDocumentationToEmbed)"
+        WithCulture="false"
+        LogicalName="compiler-doc:%(FileName)"
+        Link="CompilerDocs/%(FileName)%(Extension)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
