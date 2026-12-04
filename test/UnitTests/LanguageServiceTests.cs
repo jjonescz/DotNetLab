@@ -1953,8 +1953,8 @@ public sealed class LanguageServiceTests
         hover.Should().Contain("Represents a specific action that the application performs");
     }
 
-    [TestMethod]
-    public async Task Hover_Documentation_Configuration()
+    [TestMethod, CombinatorialData]
+    public async Task Hover_Documentation_Configuration(bool loadAssembliesFromDisk)
     {
         var input = new CompilationInput(new(
         [
@@ -1975,8 +1975,9 @@ public sealed class LanguageServiceTests
                 """,
         };
 
-        var services = WorkerServices.CreateTest(TestContext, configureServices: static services =>
-            services.Configure<CompilerProxyOptions>(options => options.LoadAssembliesFromDisk = true));
+        using var httpMessageHandler = new MockHttpMessageHandler(TestContext);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler, services =>
+            services.Configure<CompilerProxyOptions>(options => options.LoadAssembliesFromDisk = loadAssembliesFromDisk));
         var compiler = services.GetRequiredService<CompilerProxy>();
         var languageServices = await compiler.GetLanguageServicesAsync();
         var compiled = await compiler.CompileAsync(input);
