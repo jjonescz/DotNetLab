@@ -46,6 +46,7 @@ To hit breakpoints, it is recommended to turn off the worker (in app settings).
 - `docs`:
   - [Release process](docs/release-process.md)
 - `eng/BuildTools`: build-time tools.
+- `eng/BuildTasks`: custom MSBuild tasks.
 - `eng/Wap`: Windows Application Packaging project (for publishing the app to Microsoft Store).
 - `src/Android`: an Android frontend.
 - `src/App`: the core app (shared between `Android`/`Desktop`/`WebAssembly` hosts).
@@ -68,8 +69,6 @@ To hit breakpoints, it is recommended to turn off the worker (in app settings).
     dotnet tool restore
     dotnet workload restore
     dotnet publish ./src/WebAssembly/ -o output -noAutoResponse
-    Get-ChildItem ./output/wwwroot/_framework -Recurse -Filter '*.wasm' | Remove-Item
-    dotnet run --file eng/check-publish-output.cs -- output
     dotnet serve -d ./output/wwwroot/ -o -q
     ```
 - `src/Worker`: a separate component that can be loaded in a web worker (a separate process in the browser),

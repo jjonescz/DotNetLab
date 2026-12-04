@@ -1,0 +1,17 @@
+<Project>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)BuildTasks\BuildTasks.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <UsingTask TaskName="DotNetLab.AddCompressedWasmHashes" AssemblyFile="$(ArtifactsPath)\bin\BuildTasks\$(Configuration.ToLowerInvariant())\DotNetLab.BuildTasks.dll" />
+
+  <Target Name="PrepareCompressedWasmPublishOutput" AfterTargets="Publish">
+    <AddCompressedWasmHashes WebRoot="$(PublishDir)wwwroot" ManifestName="$(ServiceWorkerAssetsManifest)" />
+    <ItemGroup>
+      <_RawPublishedWasm Include="$(PublishDir)wwwroot\**\*.wasm" />
+    </ItemGroup>
+    <Delete Files="@(_RawPublishedWasm)" />
+  </Target>
+
+</Project>
