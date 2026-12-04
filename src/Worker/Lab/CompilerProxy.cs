@@ -186,7 +186,9 @@ internal sealed class CompilerProxy(
         return new()
         {
             Name = name,
-            Data = options.Value.LoadAssembliesFromDisk ? default : await assemblyDownloader.DownloadAsync(name),
+            Data = options.Value.LoadAssembliesFromDisk
+                ? (options.Value.BuiltInAssemblyProvider is { } provider ? await provider(name) : default)
+                : await assemblyDownloader.DownloadAsync(name),
             Format = options.Value.AssembliesAreAlwaysInDllFormat ? AssemblyDataFormat.Dll : AssemblyDataFormat.Webcil,
         };
     }
