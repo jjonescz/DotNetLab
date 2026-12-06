@@ -186,7 +186,10 @@ GitHubRelease getPublishedRelease(string? tag)
 
 GitHubRelease getLatestDraftRelease()
 {
-    var pages = JsonNode.Parse(exec("gh", $"api repos/{publicRepo}/releases?per_page=100 --paginate --slurp"))?.AsArray()
+    var pages = JsonNode.Parse(exec(
+        "gh",
+        $"api repos/{publicRepo}/releases?per_page=100 --paginate --slurp",
+        logOutput: false))?.AsArray()
         ?? throw new InvalidOperationException("Expected a JSON array response when listing GitHub releases.");
 
     foreach (var page in pages.OfType<JsonArray>())
@@ -577,7 +580,7 @@ static string getStoreReleaseNotes(string tagName, string releaseSummary, string
         $"For more details and previous releases, see https://github.com/{publicRepo}/releases");
 }
 
-string exec(string command, string args)
+string exec(string command, string args, bool logOutput = true)
 {
     Console.Error.WriteLine($"> {command} {args}");
 
@@ -609,7 +612,10 @@ string exec(string command, string args)
             output.AppendLine(eventArgs.Data);
         }
 
-        writeLine('<', eventArgs.Data);
+        if (logOutput)
+        {
+            writeLine('<', eventArgs.Data);
+        }
     };
 
     process.ErrorDataReceived += (_, eventArgs) =>
