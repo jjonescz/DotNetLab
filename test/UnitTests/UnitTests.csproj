@@ -11,8 +11,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Android\AndroidAssemblyStore.cs" Link="Utils\AndroidAssemblyStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\App\App.csproj" />
-    <ProjectReference Include="..\..\eng\BuildTools\BuildTools.csproj" />
+    <!-- Set Platform to match src/Directory.Build.props so MSBuild shares the analyzer build instead of building BuildTools twice. -->
+    <ProjectReference Include="..\..\eng\BuildTools\BuildTools.csproj" SetPlatform="Platform=AnyCPU" />
     <ProjectReference Include="..\..\src\Desktop\Desktop.csproj" />
   </ItemGroup>
 
