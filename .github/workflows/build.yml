@@ -58,7 +58,6 @@ jobs:
           name: windows-unit-tests
           path: |
             artifacts/bin/UnitTests/debug/
-            !artifacts/bin/UnitTests/debug/TestResults/**
           if-no-files-found: error
 
       - name: Upload logs
@@ -68,7 +67,7 @@ jobs:
           name: logs-${{ matrix.os }}
           path: |
             *.binlog
-            **/TestResults/*.*
+            artifacts/test/UnitTests/**/*
 
   check-android:
     runs-on: ubuntu-latest
@@ -84,7 +83,7 @@ jobs:
 
       - name: Test Android assembly store
         run: >
-          dotnet test --project test/UnitTests --report-trx
+          dotnet test --project test/UnitTests --report-trx -bl:android-test.binlog
           --filter "FullyQualifiedName~AndroidAssemblyStoreTests"
           --test-parameter AndroidApk=${{ github.workspace }}/artifacts/bin/Android/release_android-arm64/me.janjones.dotnetlab-Signed.apk
 
@@ -94,8 +93,8 @@ jobs:
         with:
           name: logs-android-assembly-store
           path: |
-            android.binlog
-            **/TestResults/*.*
+            *.binlog
+            artifacts/test/UnitTests/**/*
 
   # Verify it's possible to run tests in WSL (e.g., from Visual Studio),
   # since some tests (e.g., TemplateCacheTests) are only enabled on Linux.
@@ -126,7 +125,7 @@ jobs:
         with:
           name: logs-windows-unit-tests-on-linux
           path: |
-            **/TestResults/*.*
+            **/TestResults/**/*
 
   # When using dotnet-watch, we turn off toolset compilers,
   # so make sure the project is buildable without them.
