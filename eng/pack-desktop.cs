@@ -82,11 +82,7 @@ Debug.Assert(parseExitCode == 0);
 var release = getGitHubRelease(releaseTag, useDraftRelease);
 if (useDraftRelease && Environment.GetEnvironmentVariable("GITHUB_SHA") is { Length: > 0 } buildCommitHash)
 {
-    release = release with
-    {
-        CommitHash = buildCommitHash,
-        Summary = getReleaseSummary(buildCommitHash),
-    };
+    release = release with { CommitHash = buildCommitHash };
 }
 
 var releaseNotes = getStoreReleaseNotes(
@@ -185,16 +181,15 @@ GitHubRelease getPublishedRelease(string? tag)
     var tagName = getRequiredString(release, "tagName");
     var commitHash = exec("gh", $"api repos/{publicRepo}/commits/{Uri.EscapeDataString(tagName)} --jq .sha").Trim();
 
-    return new(
-        tagName,
-        commitHash,
-        getReleaseSummary(commitHash),
-        release["body"]?.GetValue<string>() ?? string.Empty);
+    return createGitHubRelease(tagName, commitHash, release["body"]?.GetValue<string>());
 }
 
 GitHubRelease getLatestDraftRelease()
 {
-    var pages = JsonNode.Parse(exec("gh", $"api repos/{publicRepo}/releases?per_page=100 --paginate --slurp"))?.AsArray()
+    var pages = JsonNode.Parse(exec(
+        "gh",
+        $"api repos/{publicRepo}/releases?per_page=100 --paginate --slurp",
+        logOutput: false))?.AsArray()
         ?? throw new InvalidOperationException("Expected a JSON array response when listing GitHub releases.");
 
     foreach (var page in pages.OfType<JsonArray>())
@@ -210,20 +205,27 @@ GitHubRelease getLatestDraftRelease()
             var targetCommitish = getRequiredString(release, "target_commitish");
             var commitHash = exec("gh", $"api repos/{publicRepo}/commits/{Uri.EscapeDataString(targetCommitish)} --jq .sha").Trim();
 
-            return new(
-                tagName,
-                commitHash,
-                getReleaseSummary(commitHash),
-                release["body"]?.GetValue<string>() ?? string.Empty);
+            return createGitHubRelease(tagName, commitHash, release["body"]?.GetValue<string>());
         }
     }
 
     throw new InvalidOperationException($"No draft releases were found in {publicRepo}.");
 }
 
-string getReleaseSummary(string commitHash)
+// The release summary is taken from a leading HTML comment in the release body
+// (e.g., "<!-- add new feature -->"), which is hidden when GitHub renders the release.
+static GitHubRelease createGitHubRelease(string tagName, string commitHash, string? body)
 {
-    return exec("gh", $"api repos/{publicRepo}/commits/{commitHash}/pulls --jq .[0].title").Trim();
+    body ??= string.Empty;
+    var match = Regex.Match(body, @"\A\s*<!--(?<summary>.*?)-->", RegexOptions.Singleline);
+    var summary = match.Success ? Regex.Replace(match.Groups["summary"].Value, @"\s+", " ").Trim() : string.Empty;
+    if (string.IsNullOrEmpty(summary))
+    {
+        throw new InvalidOperationException(
+            $"Release {tagName} must start with a summary in an HTML comment, e.g., '<!-- Add new feature -->'.");
+    }
+
+    return new(tagName, commitHash, summary, body[(match.Index + match.Length)..]);
 }
 
 async Task uploadStoreSubmissionAsync(StoreSubmissionConfig config, string packagePath, string releaseNotes, string? submissionId)
@@ -573,22 +575,12 @@ static string getStoreReleaseNotes(string tagName, string releaseSummary, string
         string.Empty));
 
     return string.Join(Environment.NewLine + Environment.NewLine,
-        $"{tagName}: {toReleaseSummary(releaseSummary)}",
+        $"{tagName}: {releaseSummary}",
         string.Join(Environment.NewLine, transformedLines).Trim(),
         $"For more details and previous releases, see https://github.com/{publicRepo}/releases");
 }
 
-static string toReleaseSummary(string text)
-{
-    if (string.IsNullOrWhiteSpace(text) || !char.IsUpper(text[0]))
-    {
-        return text;
-    }
-
-    return char.ToLowerInvariant(text[0]) + text[1..];
-}
-
-string exec(string command, string args)
+string exec(string command, string args, bool logOutput = true)
 {
     Console.Error.WriteLine($"> {command} {args}");
 
@@ -620,7 +612,10 @@ string exec(string command, string args)
             output.AppendLine(eventArgs.Data);
         }
 
-        writeLine('<', eventArgs.Data);
+        if (logOutput)
+        {
+            writeLine('<', eventArgs.Data);
+        }
     };
 
     process.ErrorDataReceived += (_, eventArgs) =>

@@ -11,6 +11,8 @@ Successful pushes to `features/**` branches receive branch-alias previews as wel
 
 Keep one draft GitHub release for the next version before merging work intended for that release.
 Staging workflows use its tag and release notes for versioning the test builds.
+The release notes must start with a one-line summary in an HTML comment, e.g., `<!-- add new feature -->`,
+which is used as the title of the store release notes (and is hidden on GitHub).
 
 Publishing a GitHub release starts [Promote Release](../.github/workflows/release.yml).
 It downloads the successful staging artifacts for the release commit,
