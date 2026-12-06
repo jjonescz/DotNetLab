@@ -778,8 +778,8 @@ internal sealed class LanguageServices : ILanguageServices
         }
         else
         {
-            additionalConfigurationReferences = compilerAssemblies.Values
-                .SelectAsArray(MetadataReference (source) => MetadataReference.LoadFromBytesOrDisk(source));
+            additionalConfigurationReferences = compilerAssemblies
+                .SelectAsArray(MetadataReference (reference) => RefAssemblyMetadata.CreateCompilerReference(reference.Key, reference.Value));
             project = project.AddMetadataReferences(additionalConfigurationReferences);
         }
 
