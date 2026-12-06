@@ -42,11 +42,15 @@ jobs:
               return components[0] >= 1 &&
                 components.every(component => component <= 65535);
             });
+            const hasSummary = release => {
+              const match = /^\s*<!--([\s\S]*?)-->/.exec(release.body ?? "");
+              return match !== null && match[1].trim().length > 0;
+            };
 
             let state;
             let description;
             let targetUrl;
-            if (validDrafts.length === 1 && drafts.length === 1) {
+            if (validDrafts.length === 1 && drafts.length === 1 && hasSummary(validDrafts[0])) {
               state = "success";
               description = `Draft release ${validDrafts[0].tag_name} is ready`;
               targetUrl = validDrafts[0].html_url;
@@ -58,10 +62,14 @@ jobs:
               state = "failure";
               description = `Expected one draft release, found ${drafts.length}`;
               targetUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/releases`;
-            } else {
+            } else if (validDrafts.length === 0) {
               state = "failure";
               description =
                 `Draft tag ${drafts[0].tag_name} must be vX.Y.Z with X=1..65535 and Y,Z=0..65535`;
+              targetUrl = drafts[0].html_url;
+            } else {
+              state = "failure";
+              description = "Draft release must start with a non-empty <!-- summary --> comment";
               targetUrl = drafts[0].html_url;
             }
 
