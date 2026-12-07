@@ -32,12 +32,11 @@ concurrency:
   queue: max
 
 jobs:
-  promote:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment:
-      name: production
-      url: https://lab.razor.fyi/
+    timeout-minutes: 5
+    outputs:
+      platforms: ${{ steps.selection.outputs.platforms }}
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs['release-tag'] }}
       DEPLOY_WEB: ${{ github.event_name == 'release' || inputs['deploy-web'] }}
@@ -45,14 +44,8 @@ jobs:
       DEPLOY_WINDOWS: ${{ github.event_name == 'release' || inputs['deploy-windows'] }}
 
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: ${{ env.RELEASE_TAG }}
-
-      - uses: ./.github/actions/setup
-
       - name: Validate release selection
+        id: selection
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -74,6 +67,43 @@ jobs:
             --arg tag "$RELEASE_TAG" \
             '.isDraft == false and .tagName == $tag' \
             <<< "$release_json"
+
+          platforms="$(
+            jq -cn \
+              --argjson web "$DEPLOY_WEB" \
+              --argjson android "$DEPLOY_ANDROID" \
+              --argjson windows "$DEPLOY_WINDOWS" \
+              '[if $web then "web" else empty end,
+                if $android then "android" else empty end,
+                if $windows then "windows" else empty end]'
+          )"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Promote ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.platforms) }}
+    environment:
+      name: production
+      url: https://lab.razor.fyi/
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs['release-tag'] }}
+      DEPLOY_WEB: ${{ matrix.platform == 'web' }}
+      DEPLOY_ANDROID: ${{ matrix.platform == 'android' }}
+      DEPLOY_WINDOWS: ${{ matrix.platform == 'windows' }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: ./.github/actions/setup
 
       - name: Download staging artifacts
         id: staging
