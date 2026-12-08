@@ -261,10 +261,8 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             }
             : new SourceCacheContext();
 
-        httpClient = new HttpClient(corsClientHandler)
-        {
-            DefaultRequestHeaders = { { "User-Agent", "DotNetLab" } },
-        };
+        httpClient = new HttpClient(corsClientHandler);
+        httpClient.WithDefaultUserAgent();
         httpZipProvider = new HttpZipProvider(httpClient);
         redirectedNuGetOrgRepository = new(TryCreateRedirectedNuGetOrgRepositoryAsync);
     }

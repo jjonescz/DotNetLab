@@ -53,8 +53,7 @@ public static class WorkerServices
                 return new HttpClient(handler)
                 {
                     BaseAddress = new Uri(baseUrl),
-                    DefaultRequestHeaders = { { "User-Agent", "DotNetLab" } },
-                };
+                }.WithDefaultUserAgent();
             },
             configureServices);
     }
