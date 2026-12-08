@@ -15,8 +15,7 @@ public static class MauiProgram
         builder.Services.AddScoped(static _ => new HttpClient
         {
             BaseAddress = new Uri(AndroidAppHostEnvironment.AppBaseAddress),
-            DefaultRequestHeaders = { { "User-Agent", "DotNetLab" } },
-        });
+        }.WithDefaultUserAgent());
 
         App.RegisterServices(builder.Services);
         builder.Services.AddSingleton<IAppHostEnvironment, AndroidAppHostEnvironment>();

@@ -9,8 +9,7 @@ App.RegisterRootComponents(builder.RootComponents.Add);
 builder.Services.AddScoped(sp => new HttpClient
 {
     BaseAddress = new Uri(builder.HostEnvironment.BaseAddress),
-    DefaultRequestHeaders = { { "User-Agent", "DotNetLab" } },
-});
+}.WithDefaultUserAgent());
 App.RegisterServices(builder.Services);
 builder.Services.AddScoped<IAppHostEnvironment, WebAssemblyAppHostEnvironment>();
 builder.Services.AddScoped<IUpdateChecker, WebAssemblyUpdateChecker>();

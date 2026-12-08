@@ -19,8 +19,7 @@ static class Program
         appBuilder.Services.AddScoped(static (sp) => new HttpClient(sp.GetRequiredService<PhotinoHttpHandler>())
         {
             BaseAddress = new Uri(PhotinoWebViewManager.AppBaseUri),
-            DefaultRequestHeaders = { { "User-Agent", "DotNetLab" } },
-        });
+        }.WithDefaultUserAgent());
         appBuilder.Services.AddScoped<NativeMethods>();
         appBuilder.Services.AddScoped<IAppHostEnvironment, DesktopAppHostEnvironment>();
         appBuilder.Services.AddScoped<IUpdateChecker, DesktopUpdateChecker>();
