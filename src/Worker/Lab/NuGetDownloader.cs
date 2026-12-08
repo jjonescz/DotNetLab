@@ -261,7 +261,8 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             }
             : new SourceCacheContext();
 
-        httpClient = new HttpClient(corsClientHandler).WithDefaultUserAgent();
+        httpClient = new HttpClient(corsClientHandler);
+        httpClient.WithDefaultUserAgent();
         httpZipProvider = new HttpZipProvider(httpClient);
         redirectedNuGetOrgRepository = new(TryCreateRedirectedNuGetOrgRepositoryAsync);
     }
