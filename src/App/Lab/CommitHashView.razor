@@ -93,7 +93,7 @@
         // Load commit info from storage (cached) or the web unless already loaded.
         if (!Matches(Commit, commitInfo))
         {
-            if (await tryLoadCachedAsync() is { } cached &&
+            if (await LocalStorage.GetItemAsync<CommitInfo>(SaveKey) is { } cached &&
                 Matches(Commit, cached))
             {
                 commitInfo = cached;
@@ -116,18 +116,6 @@
         tasks.Add(LoadAlternativeInfoAsync());
 
         await Task.WhenAll(tasks);
-
-        async Task<CommitInfo?> tryLoadCachedAsync()
-        {
-            try
-            {
-                return await LocalStorage.GetItemAsync<CommitInfo>(SaveKey);
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
-        }
     }
 
     async ValueTask IAsyncDisposable.DisposeAsync()
