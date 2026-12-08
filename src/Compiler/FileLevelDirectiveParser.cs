@@ -661,6 +661,7 @@ internal abstract class FileLevelDirective(FileLevelDirective.ParseInfo info)
                         "run-nullable-analysis=never",
                         "runtime-async",
                         "strict",
+                        "type-parameter-inference-from-constraints",
                         "updated-memory-safety-rules",
                         "UseLegacyStrongNameProvider",
                     ])),
