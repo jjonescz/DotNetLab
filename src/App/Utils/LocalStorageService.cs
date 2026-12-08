@@ -27,9 +27,21 @@ internal sealed class LocalStorageService(
     {
         ValidateKey(key);
         var json = await jsRuntime.InvokeAsync<string?>("localStorage.getItem", cancellationToken, key);
-        return string.IsNullOrWhiteSpace(json)
-            ? default
-            : JsonSerializer.Deserialize<T>(json, jsonOptions);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return default;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, jsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            // The stored format might be outdated (e.g., from an older version of the app).
+            logger.LogWarning(ex, "Failed to deserialize local storage item '{Key}'.", key);
+            return default;
+        }
     }
 
     public async ValueTask SetItemAsync<T>(string key, T value, CancellationToken cancellationToken = default)
