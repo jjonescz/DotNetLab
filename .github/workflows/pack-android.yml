@@ -93,6 +93,7 @@ jobs:
           --no-restore
           -r android-arm64
           /bl
+          /p:UseRuntimeAsync=true
           /p:AndroidPackageFormats=aab%3Bapk
           /p:AndroidKeyStore=true
           /p:AndroidSigningKeyStore=$(pwd)/dotnetlab.keystore
