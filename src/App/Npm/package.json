@@ -1,22 +1,8 @@
 {
-  "name": "npm",
-  "version": "1.0.0",
-  "main": "index.js",
+  "name": "dnlab",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "webpack --config ./webpack.config.js --mode production"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "devDependencies": {
-    "@babel/core": "8.0.1",
-    "babel-loader": "10.1.1",
-    "css-loader": "7.1.4",
-    "style-loader": "4.0.0",
-    "webpack": "5.109.2",
-    "webpack-cli": "7.2.2"
+    "build": "node ./build.mjs"
   },
   "dependencies": {
     "monaco-vim": "0.4.4"

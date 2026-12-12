@@ -372,6 +372,7 @@
     private readonly AsyncLock inputsLock = new();
 
     private readonly Lazy<Task<IJSObjectReference>> moduleTask;
+    private readonly Lazy<Task<IJSObjectReference>> vimModuleTask;
     private readonly TaskCompletionSource editorInitialized = new();
     private readonly List<Input> inputs = new();
     private readonly Dictionary<string, EditorState> outputStates = new();
@@ -542,6 +543,8 @@
     {
         moduleTask = new(() => JSRuntime.InvokeAsync<IJSObjectReference>(
             "import", "./_content/DotNetLab.App/Lab/Page.razor.js").AsTask());
+        vimModuleTask = new(() => JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import", "./_content/DotNetLab.App/js/bundle/jslib.js").AsTask());
     }
 
     protected override async Task OnInitializedAsync()
@@ -662,6 +665,15 @@
             catch (JSDisconnectedException) { }
         }
 
+        if (vimModuleTask.IsValueCreated)
+        {
+            try
+            {
+                await (await vimModuleTask.Value).DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+
         dotNetObjectReference?.Dispose();
 
         inputsLock.Dispose();
@@ -711,7 +723,8 @@
     {
         if (SettingsService.UseVim)
         {
-            vimDisposable ??= await JSRuntime.InvokeAsync<IJSObjectReference>("jslib.EnableVimMode", inputEditor.Id, "vim-status");
+            vimDisposable ??= await (await vimModuleTask.Value).InvokeAsync<IJSObjectReference>(
+                "EnableVimMode", inputEditor.Id, "vim-status");
             await inputEditor.Layout();
         }
         else if (vimDisposable is not null)
