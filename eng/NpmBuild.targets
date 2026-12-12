@@ -1,0 +1,41 @@
+<Project>
+
+  <ItemGroup>
+    <NpmInput Include="Npm\**" Exclude="Npm\node_modules\**" />
+    <NpmInput Include="$(MSBuildThisFileFullPath)" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package-lock.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\App\Npm\package.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\WorkerWebAssembly\Npm\package.json" />
+
+  </ItemGroup>
+
+  <Target Name="NpmInstall"
+          Inputs="@(NpmWorkspaceInput)"
+          Outputs="$(MSBuildThisFileDirectory)..\node_modules\.package-lock.json">
+    <Exec Command="npm ci" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+  </Target>
+
+  <Target Name="NpmBuild" BeforeTargets="PrepareForBuild;ResolveProjectStaticWebAssets"
+          DependsOnTargets="NpmInstall"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(NpmInput);@(NpmWorkspaceInput)"
+          Outputs="$(IntermediateOutputPath)npm-build.stamp">
+    <Exec Command="npm run build --workspace=$(NpmWorkspace)" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Touch Files="$(IntermediateOutputPath)npm-build.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="IncludeNpmBundle" BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="NpmBuild">
+    <ItemGroup>
+      <_NpmBundleOutput Include="wwwroot\js\bundle\**\*" />
+      <Content Remove="@(_NpmBundleOutput)" />
+      <None Remove="@(_NpmBundleOutput)" />
+      <Content Include="@(_NpmBundleOutput)" />
+      <FileWrites Include="@(_NpmBundleOutput)" />
+      <FileWrites Include="$(IntermediateOutputPath)npm-build.stamp" />
+    </ItemGroup>
+  </Target>
+
+</Project>

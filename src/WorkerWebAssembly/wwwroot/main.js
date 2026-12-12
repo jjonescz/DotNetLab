@@ -1,11 +1,4 @@
-﻿// Avoid hot reload crashing due some browser APIs missing in web workers.
-globalThis.document = {
-    baseUri: '',
-    querySelector: () => null,
-};
-globalThis.window = globalThis;
-
-import './compressed-fetch.js';
+﻿import './compressed-fetch.js';
 
 /** @type {import('./dotnet').ModuleAPI} */
 import { dotnet as dn } from '../../_framework/dotnet.js';
@@ -57,6 +50,10 @@ instance.setModuleImports('worker-imports.js', {
 });
 
 instance.setModuleImports('worker-interop.js', interop);
+
+instance.setModuleImports('worker-wasm.js', {
+    run: async () => (await import('./js/bundle/jslib.js')).run(),
+});
 
 await instance.runMainAndExit('DotNetLab.WorkerWebAssembly.wasm');
 

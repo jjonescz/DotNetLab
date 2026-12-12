@@ -11,4 +11,10 @@
     <ProjectReference Include="..\Worker\Worker.csproj" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <NpmWorkspace>dnlab-worker</NpmWorkspace>
+  </PropertyGroup>
+
+  <Import Project="..\..\eng\NpmBuild.targets" />
+
 </Project>

@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "workspaces": [
+    "src/App/Npm",
+    "src/WorkerWebAssembly/Npm"
+  ],
+  "scripts": {
+    "build:app": "npm run build --workspace=dnlab",
+    "build:worker": "npm run build --workspace=dnlab-worker"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}

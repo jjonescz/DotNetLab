@@ -9,4 +9,7 @@ internal sealed partial class WorkerInterop
 
     [JSImport("getDotNetConfig", ModuleName)]
     public static partial string GetDotNetConfig();
+
+    [JSImport("run", "worker-wasm.js")]
+    public static partial Task<string> RunAsync();
 }
