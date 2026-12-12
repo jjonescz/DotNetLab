@@ -82,6 +82,9 @@ jobs:
   promote:
     name: Promote ${{ matrix.platform }}
     needs: prepare
+    permissions:
+      actions: read
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -169,6 +172,8 @@ jobs:
           fi
 
           if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            test -f artifacts/AppPackages/portable/win-x64/DotNetLab.Desktop.exe
+            test -f artifacts/AppPackages/portable/win-x64/wwwroot/index.html
             mapfile -t packages < <(
               find artifacts/AppPackages -type f \
                 \( -iname '*.appxupload' -o -iname '*.msixupload' \) -print
@@ -191,6 +196,34 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: Attach release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          if [ "$DEPLOY_WEB" = "true" ]; then
+            (cd staging/web && zip -r "$GITHUB_WORKSPACE/release-assets/DotNetLab-web.zip" .)
+          fi
+          if [ "$DEPLOY_ANDROID" = "true" ]; then
+            mapfile -t apks < <(
+              find staging/android/release_android-arm64 -maxdepth 1 -type f -name '*-Signed.apk' -print
+            )
+            if [ "${#apks[@]}" -ne 1 ]; then
+              echo "Expected one signed Android APK, found ${#apks[@]}." >&2
+              exit 1
+            fi
+            cp "${apks[0]}" release-assets/DotNetLab-android-arm64.apk
+          fi
+          if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            (cd artifacts/AppPackages/portable/win-x64 &&
+              zip -r "$GITHUB_WORKSPACE/release-assets/DotNetLab-windows-x64.zip" .)
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
 
       - name: Prepare release notes
         if: ${{ env.DEPLOY_ANDROID == 'true' || env.DEPLOY_WINDOWS == 'true' }}
