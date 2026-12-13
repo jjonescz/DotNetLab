@@ -11,6 +11,7 @@
                 "src/Server",
                 "--artifacts-path",
                 "artifacts/watch",
+                "/p:MSBuildEnableWorkloadResolver=false",
                 "/p:RunAnalyzers=false",
                 "/p:DotNetLabWatchBuild=true"
             ],
@@ -35,6 +36,7 @@
                 "src/WebAssembly",
                 "--artifacts-path",
                 "artifacts/watch-wasm",
+                "/p:MSBuildEnableWorkloadResolver=false",
                 "/p:RunAnalyzers=false",
                 "/p:DotNetLabWatchBuild=true"
             ],
@@ -60,6 +62,7 @@
                 "src/Desktop",
                 "--artifacts-path",
                 "artifacts/watch-desktop",
+                "/p:MSBuildEnableWorkloadResolver=false",
                 "/p:RunAnalyzers=false",
                 "/p:DotNetLabWatchBuild=true"
             ],
