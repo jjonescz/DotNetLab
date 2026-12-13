@@ -1667,7 +1667,7 @@ internal static class Result
     {
         return result.TryGetValueOrException(out var value, out var exception)
             ? value
-            : exception.SourceException.ToString();
+            : exception.SourceException.ToFullString();
     }
 }
 

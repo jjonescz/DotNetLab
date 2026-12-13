@@ -32,7 +32,7 @@ internal sealed class SimpleConsoleLoggerProvider : ILoggerProvider
                 return;
             }
 
-            Util.WriteConsoleLinesOutsideCapture(message, exception.ToString());
+            Util.WriteConsoleLinesOutsideCapture(message, exception.ToFullString());
         }
     }
 
