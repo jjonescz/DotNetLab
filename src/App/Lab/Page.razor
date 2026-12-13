@@ -262,7 +262,7 @@
                                               @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { ShowSymbols = v })"
                                               Items="Enum.GetValues<SymbolDisplayKinds>()"
                                               OptionText="getSymbolDisplayKindLabel"
-                                              OptionTitle="getSymbolDisplayKindLabel"
+                                              OptionTitle="getSymbolDisplayKindTitle"
                                               Width="max-content"
                                               AriaLabel="Symbols"
                                               AdditionalAttributes="@(new Dictionary<string, object>() { ["title"] = "Displays symbol nodes in the tree - look for `.GetSymbolInfo()` and `.GetDeclaredSymbol()` under syntax nodes" })">
@@ -275,6 +275,13 @@
                                     SymbolDisplayKinds.Internal => "Internal Symbols",
                                     SymbolDisplayKinds.Both => "All Symbols",
                                     _ => kind.ToString(),
+                                };
+
+                                static string getSymbolDisplayKindTitle(SymbolDisplayKinds kind) => kind switch
+                                {
+                                    SymbolDisplayKinds.Public => "Public (Roslyn API) Symbols",
+                                    SymbolDisplayKinds.Internal => "Internal (to Roslyn) Symbols",
+                                    _ => getSymbolDisplayKindLabel(kind),
                                 };
 
                                 <FluentCheckbox @bind-Value:get="savedState.ShowOperations"
