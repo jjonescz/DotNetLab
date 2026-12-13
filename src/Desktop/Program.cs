@@ -104,7 +104,11 @@ static class Program
 
         App.Initialize(services);
 
-        app.MainWindow.SetTitle("dnlab");
+        app.MainWindow.SetTitle("dnlab"
+#if DEBUG
+            + " (DEBUG)"
+#endif
+        );
 
         if (OperatingSystem.IsWindows())
         {
