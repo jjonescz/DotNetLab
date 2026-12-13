@@ -304,12 +304,39 @@
                             break;
                         case "il":
                             {
-                                <FluentCheckbox @bind-Value:get="savedState.DecodeCustomAttributeBlobs"
-                                                @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { DecodeCustomAttributeBlobs = v })"
-                                                Label="Decode custom attribute blobs" />
-                                <FluentCheckbox @bind-Value:get="savedState.ShowSequencePoints"
-                                                @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { ShowSequencePoints = v })"
-                                                Label="Sequence points" />
+                                <FluentSelect @bind-SelectedOption:get="savedState.IlDisassembler"
+                                              @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { IlDisassembler = v })"
+                                              Items="Enum.GetValues<IlDisassembler>()"
+                                              OptionText="getIlDisassemblerLabel"
+                                              OptionTitle="getIlDisassemblerTitle"
+                                              Width="max-content"
+                                              AriaLabel="Disassembler"
+                                              AdditionalAttributes="@(new Dictionary<string, object>() { ["title"] = "Disassembler tool to use" })">
+                                </FluentSelect>
+
+                                static string getIlDisassemblerLabel(IlDisassembler ilDisassembler) => ilDisassembler switch
+                                {
+                                    IlDisassembler.IlSpy => "ILSpy",
+                                    IlDisassembler.IlDasm => "ILDAsm",
+                                    _ => ilDisassembler.ToString(),
+                                };
+
+                                static string getIlDisassemblerTitle(IlDisassembler ilDisassembler) => ilDisassembler switch
+                                {
+                                    IlDisassembler.IlSpy => "ILSpy (reflection)",
+                                    IlDisassembler.IlDasm => "ILDAsm (native tool)",
+                                    _ => ilDisassembler.ToString(),
+                                };
+
+                                @if (savedState.IlDisassembler == IlDisassembler.IlSpy)
+                                {
+                                    <FluentCheckbox @bind-Value:get="savedState.DecodeCustomAttributeBlobs"
+                                                    @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { DecodeCustomAttributeBlobs = v })"
+                                                    Label="Decode custom attribute blobs" />
+                                    <FluentCheckbox @bind-Value:get="savedState.ShowSequencePoints"
+                                                    @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { ShowSequencePoints = v })"
+                                                    Label="Sequence points" />
+                                }
                                 <FluentCheckbox @bind-Value:get="savedState.FullIl"
                                                 @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { FullIl = v })"
                                                 Label="Full IL" />

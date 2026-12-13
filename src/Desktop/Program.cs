@@ -227,6 +227,7 @@ file sealed class DesktopWorkerConfigurer : IWorkerConfigurer
     {
         services.AddScoped<IFileSystem, DesktopFileSystem>();
         services.AddScoped<IJitAsmDisassembler, JitAsmDisassembler>();
+        services.AddScoped<ICommandExecutor, CommandExecutor>();
         services.Configure<CompilerProxyOptions>(static options =>
         {
             options.AssembliesAreAlwaysInDllFormat = true;
@@ -251,5 +252,19 @@ file sealed class DesktopCompilerOutputPlugin : ICompilerOutputPlugin
         }
 
         return result.Text;
+    }
+}
+
+file sealed class CommandExecutor : ICommandExecutor
+{
+    public async Task<ProcessTextOutput> RunAsync(string fileName, IEnumerable<string>? arguments = null)
+    {
+        using var _ = Directory.CreateDisposableTempSubdirectory(prefix: "dnlab-exec-", out var workdir);
+        return await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fileName, arguments ?? [])
+        {
+            WorkingDirectory = workdir.FullName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        });
     }
 }

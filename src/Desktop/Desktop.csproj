@@ -24,6 +24,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageDownload Include="runtime.win-x64.Microsoft.NETCore.ILDAsm" Version="[$(NetCoreVersion)]" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(NuGetPackageRoot)\runtime.win-x64.microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\win-x64\native\ildasm.exe" CopyToOutputDirectory="IfDifferent" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\App\App.csproj" />
     <ProjectReference Include="..\CoreClr\CoreClr.csproj" />
   </ItemGroup>
