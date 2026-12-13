@@ -530,7 +530,7 @@
     public readonly record struct Error(string Short, string Long)
     {
         private Error((string Short, string Long) tuple) : this(tuple.Short, tuple.Long) { }
-        public Error(Exception ex) : this(ex is WorkerException w ? (w.Failure.Message, w.Failure.FullString) : (ex.Message, ex.ToString())) { }
+        public Error(Exception ex) : this(ex is WorkerException w ? (w.ShortMessage, w.Message) : (ex.Message, ex.ToFullString())) { }
     }
 
     [CascadingParameter] public required Page Page { get; set; }

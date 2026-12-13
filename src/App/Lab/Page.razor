@@ -1655,7 +1655,7 @@
             }
             catch (Exception ex)
             {
-                string error = ex is WorkerException w ? w.Failure.FullString : ex.ToString();
+                string error = ex is DotNetLabException e ? e.Message : ex.ToFullString();
                 result = new() { Text = error, Metadata = CompiledFileOutputMetadata.SpecialMessage };
                 success = false;
             }

@@ -503,7 +503,11 @@ public sealed class CompiledFileOutput
         // We handle exceptions here so they have all the advantages of output processing, e.g., caching.
         CompiledFileLazyResult handleException(Exception ex)
         {
-            var text = stripExceptionStackTrace ? $"{ex.GetType().FullName}: {ex.Message}" : ex.ToString();
+            var text = ex is DotNetLabException e
+                ? e.Message
+                : stripExceptionStackTrace
+                ? $"{ex.GetType().FullName}: {ex.Message}"
+                : ex.ToFullString();
             var metadata = CompiledFileOutputMetadata.SpecialMessage;
             Text = text;
             Metadata = metadata;

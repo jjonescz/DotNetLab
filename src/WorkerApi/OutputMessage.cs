@@ -29,6 +29,6 @@ public closed record WorkerOutputMessage
     {
         public Failure(string message) : this(message, message) { }
 
-        public Failure(Exception ex) : this(Message: ex.Message, FullString: ex.ToString()) { }
+        public Failure(Exception ex) : this(Message: ex.Message, FullString: ex.ToFullString()) { }
     }
 }

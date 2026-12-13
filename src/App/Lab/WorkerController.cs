@@ -638,10 +638,20 @@ internal static partial class WorkerControllerInterop
     public static partial void CollectAndDownloadGcDump();
 }
 
-internal sealed class WorkerException(WorkerOutputMessage.Failure failure)
-    : Exception(failure.FullString)
+internal sealed class WorkerException : DotNetLabException
 {
-    public WorkerOutputMessage.Failure Failure { get; } = failure;
+    public WorkerException(string shortMessage, string fullMessage)
+        : base(fullMessage)
+    {
+        ShortMessage = shortMessage;
+    }
+
+    public WorkerException(WorkerOutputMessage.Failure failure)
+        : this(shortMessage: failure.Message, fullMessage: failure.FullString) { }
+
+    public WorkerException(string message) : this(message, message) { }
+
+    public string ShortMessage { get; }
 }
 
 public interface IWorkerConfigurer
