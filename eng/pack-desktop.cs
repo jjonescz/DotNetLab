@@ -134,6 +134,7 @@ else
 
     // Build the app package.
     exec("msbuild", "./eng/Wap/Wap.wapproj /noAutoResponse /v:m /m /bl /restore /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:UseRuntimeAsync=true " +
+        $"/p:Version={version} " +
         "/p:RequireDesktopBridge=true /p:UapAppxPackageBuildMode=StoreAndSideload /p:AppxBuildConfigurationSelection=x64");
 }
 
@@ -568,7 +569,13 @@ static string getRequiredString(JsonObject json, string propertyName)
 
 static string getStoreReleaseNotes(string tagName, string releaseSummary, string releaseNotes)
 {
-    var lines = releaseNotes.ReplaceLineEndings("\n").Split('\n');
+    const string webDeploymentSectionPattern =
+        @"(?ms)(?:^[ \t]*\r?\n)*" +
+        @"^[ \t]*<!-- dotnetlab-web-deployment:start -->[ \t]*\r?\n" +
+        @".*?^[ \t]*<!-- dotnetlab-web-deployment:end -->[ \t]*(?:\r?\n[ \t]*)*";
+    var lines = Regex.Replace(releaseNotes, webDeploymentSectionPattern, string.Empty)
+        .ReplaceLineEndings("\n")
+        .Split('\n');
     var transformedLines = lines.Select(static line => Regex.Replace(
         line,
         @"\s+\(https://github\.com/[^)]+\)\s*$",

@@ -82,6 +82,9 @@ jobs:
   promote:
     name: Promote ${{ matrix.platform }}
     needs: prepare
+    permissions:
+      actions: read
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -122,7 +125,7 @@ jobs:
             local run_id
             run_id="$(
               gh api \
-                "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?event=push&head_sha=${commit_sha}&status=completed&per_page=100" \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=main&event=push&head_sha=${commit_sha}&status=completed&per_page=100" \
                 --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
             )"
             if [ -z "$run_id" ]; then
@@ -139,6 +142,7 @@ jobs:
 
           if [ "$DEPLOY_WEB" = "true" ]; then
             download_staging_artifact publish-web.yml web-staging staging/web
+            download_staging_artifact publish-web.yml web-staging-metadata staging/web-metadata
           fi
           if [ "$DEPLOY_ANDROID" = "true" ]; then
             download_staging_artifact pack-android.yml android-staging staging/android
@@ -156,6 +160,11 @@ jobs:
           set -euo pipefail
           if [ "$DEPLOY_WEB" = "true" ]; then
             test -f staging/web/index.html
+            jq -e \
+              --arg release_tag "$RELEASE_TAG" \
+              --arg commit_sha "$COMMIT_SHA" \
+              '.release_tag == $release_tag and .commit_sha == $commit_sha' \
+              staging/web-metadata/metadata.json
           fi
 
           if [ "$DEPLOY_ANDROID" = "true" ]; then
@@ -169,6 +178,8 @@ jobs:
           fi
 
           if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            test -f artifacts/AppPackages/portable/win-x64/DotNetLab.Desktop.exe
+            test -f artifacts/AppPackages/portable/win-x64/wwwroot/index.html
             mapfile -t packages < <(
               find artifacts/AppPackages -type f \
                 \( -iname '*.appxupload' -o -iname '*.msixupload' \) -print
@@ -191,6 +202,34 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: Attach release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          if [ "$DEPLOY_WEB" = "true" ]; then
+            (cd staging/web && zip -r "$GITHUB_WORKSPACE/release-assets/DotNetLab-web.zip" .)
+          fi
+          if [ "$DEPLOY_ANDROID" = "true" ]; then
+            mapfile -t apks < <(
+              find staging/android/release_android-arm64 -maxdepth 1 -type f -name '*-Signed.apk' -print
+            )
+            if [ "${#apks[@]}" -ne 1 ]; then
+              echo "Expected one signed Android APK, found ${#apks[@]}." >&2
+              exit 1
+            fi
+            cp "${apks[0]}" release-assets/DotNetLab-android-arm64.apk
+          fi
+          if [ "$DEPLOY_WINDOWS" = "true" ]; then
+            (cd artifacts/AppPackages/portable/win-x64 &&
+              zip -r "$GITHUB_WORKSPACE/release-assets/DotNetLab-windows-x64.zip" .)
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
 
       - name: Prepare release notes
         if: ${{ env.DEPLOY_ANDROID == 'true' || env.DEPLOY_WINDOWS == 'true' }}
@@ -235,6 +274,44 @@ jobs:
             --project-name=dotnetinternals
             --branch=main
             --commit-hash=${{ steps.staging.outputs.commit_sha }}
+
+      - name: Save web deployment link in release notes
+        if: ${{ env.DEPLOY_WEB == 'true' }}
+        uses: actions/github-script@v9
+        env:
+          DEPLOYMENT_URL: ${{ steps.web.outputs['deployment-url'] }}
+        with:
+          script: |
+            const deploymentUrl = process.env.DEPLOYMENT_URL;
+            if (!deploymentUrl || !/^https:\/\/[a-z0-9]+\.dotnetinternals\.pages\.dev\/?$/.test(deploymentUrl)) {
+              throw new Error("Expected the immutable Cloudflare Pages deployment URL.");
+            }
+
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              ...context.repo,
+              tag: process.env.RELEASE_TAG,
+            });
+            const body = release.body ?? "";
+            const startMarker = "<!-- dotnetlab-web-deployment:start -->";
+            const endMarker = "<!-- dotnetlab-web-deployment:end -->";
+            const start = body.indexOf(startMarker);
+            const end = body.indexOf(endMarker);
+            if ((start === -1) !== (end === -1) ||
+                (start !== -1 && (end < start ||
+                  body.lastIndexOf(startMarker) !== start || body.lastIndexOf(endMarker) !== end))) {
+              throw new Error("The release notes contain an invalid web deployment section.");
+            }
+            const section = `${startMarker}\nWeb deployment: <${deploymentUrl}>\n${endMarker}`;
+            const updatedBody = start === -1
+              ? `${body}${body ? "\n\n" : ""}${section}`
+              : `${body.slice(0, start)}${section}${body.slice(end + endMarker.length)}`;
+            if (updatedBody !== body) {
+              await github.rest.repos.updateRelease({
+                ...context.repo,
+                release_id: release.id,
+                body: updatedBody,
+              });
+            }
 
       - name: Promote Android to production
         if: ${{ env.DEPLOY_ANDROID == 'true' }}

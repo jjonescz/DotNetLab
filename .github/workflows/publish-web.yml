@@ -7,7 +7,40 @@ on:
     branches: [ main, features/** ]
 
 jobs:
+  version:
+    # Only main pushes are promoted to production by the release workflow.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # Needed to list draft releases.
+    outputs:
+      version: ${{ steps.draft.outputs.version }}
+
+    steps:
+      - name: Get draft release version
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tags="$(
+            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
+              --jq '.[] | select(.draft) | .tag_name'
+          )"
+          tag="${tags%%$'\n'*}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Could not determine release version from draft release tag '$tag'." >&2
+            exit 1
+          fi
+          echo "Release version: $tag"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
   publish-web:
+    needs: version
+    # Run even if the `version` job dependency is skipped.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -18,7 +51,14 @@ jobs:
 
       - name: Publish
         # -noAutoResponse omits Directory.Build.rsp's -mt to work around dotnet/packs/Microsoft.NET.Runtime.WebAssembly.Sdk/11.0.0-preview.7.26381.103/Sdk/WasmApp.Common.targets(408,5): error : Custom TaskFactory 'JsonToItemsTaskFactory' for Task 'ReadWasmProps' does not support out of process TaskHost execution. Turn off the multithreaded build mode or remove the custom TaskFactory from your <UsingTask> definitions in project files. [src/WebAssembly/WebAssembly.csproj]
-        run: dotnet publish -o output src/WebAssembly -noAutoResponse
+        run: |
+          version_args=()
+          if [ -n "$VERSION" ]; then
+            version_args+=("/p:Version=$VERSION")
+          fi
+          dotnet publish -o output src/WebAssembly -noAutoResponse "${version_args[@]}"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
 
       - name: Test publish output
         run: >
@@ -38,4 +78,26 @@ jobs:
         with:
           name: web-staging
           path: output/wwwroot/
+          if-no-files-found: error
+
+      - name: Record staging metadata
+        if: ${{ needs.version.outputs.version != '' }}
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p staging-metadata
+          jq -n \
+            --arg commit_sha "$COMMIT_SHA" \
+            --arg release_tag "v$VERSION" \
+            --arg version "$VERSION" \
+            '{commit_sha: $commit_sha, release_tag: $release_tag, version: $version}' \
+            > staging-metadata/metadata.json
+
+      - name: Upload staging metadata
+        if: ${{ needs.version.outputs.version != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-staging-metadata
+          path: staging-metadata/
           if-no-files-found: error

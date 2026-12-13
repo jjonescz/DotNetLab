@@ -11,18 +11,21 @@
 
 <a href="@Commit.Url" target="_blank" rel="noopener noreferrer"
    title="@GetTitle()">@Commit.ShortHash</a>
-@if (TopLevelDateAndVersion && commitInfo != null)
+@if (TopLevelDateAndVersion)
 {
-    @(" ")
+    @if (commitInfo != null)
+    {
+        @(" ")
 
-    <span title="@commitInfo.Message">(@commitInfo.Date.ToString(dateFormat))</span>
-    @if (commitInfo.Version != null)
+        <span title="@commitInfo.Message">(@commitInfo.Date.ToString(dateFormat))</span>
+    }
+    @if (Version is { } version)
     {
         @(", ")
 
         <a title="Click to see release notes"
            href="@Commit.ReleasesUrl"
-           target="_blank" rel="noopener noreferrer">@commitInfo.Version</a>
+           target="_blank" rel="noopener noreferrer">@version</a>
     }
 }
 
@@ -58,6 +61,12 @@
     [Parameter]
     public bool TopLevelDateAndVersion { get; init; }
 
+    /// <summary>
+    /// Release version displayed if <see cref="TopLevelDateAndVersion"/> is set.
+    /// </summary>
+    [Parameter]
+    public string? Version { get; init; }
+
     public string? GetTitle()
     {
         if (commitInfo is null || TopLevelDateAndVersion)
@@ -65,9 +74,7 @@
             return commitInfo?.Message;
         }
 
-        string versionSuffix = commitInfo.Version != null ? $", {commitInfo.Version}" : string.Empty;
-
-        return $"{commitInfo.Message} ({commitInfo.Date.ToString(dateFormat)}{versionSuffix})";
+        return $"{commitInfo.Message} ({commitInfo.Date.ToString(dateFormat)})";
     }
 
     private sealed class CommitInfo
@@ -76,7 +83,6 @@
         public required string Hash { get; init; }
         public required DateTimeOffset Date { get; init; }
         public required string Message { get; init; }
-        public required string? Version { get; init; }
     }
 
     protected override async Task OnParametersSetAsync()
@@ -163,30 +169,12 @@
             return null;
         }
 
-        // Find version tag corresponding to the commit.
-        // Inspired by https://stackoverflow.com/a/69590375.
-        string? version = null;
-        try
-        {
-            var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"https://github.com/{ownerAndName}/branch_commits/{Commit.Hash}".WithCorsProxy());
-            request.Headers.Accept.Add(new("application/json"));
-            var tagsResponse = await Client.SendAsync(request);
-            var tagsObj = await tagsResponse.Content.ReadFromJsonAsync(SettingsJsonContext.Default.GitHubBranchCommitsResponse);
-            // One commit can be part of multiple version tags, the last one should be the first one (the oldest one).
-            version = tagsObj?.Tags is [.., { Length: > 0 } tag] ? tag : null;
-        }
-        catch (HttpRequestException) { }
-        catch (JsonException) { }
-
         return new CommitInfo
         {
             RepoUrl = Commit.RepoUrl,
             Hash = Commit.Hash,
             Date = response.Commit.Author.Date,
             Message = response.Commit.Message.GetFirstLine(),
-            Version = version,
         };
     }
 

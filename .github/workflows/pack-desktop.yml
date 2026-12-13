@@ -32,6 +32,22 @@ jobs:
             --use-draft-release `
             --write-staging-metadata
 
+      - name: Publish portable Windows app
+        shell: pwsh
+        run: |
+          $version = (Get-Content artifacts/AppPackages/staging/metadata.json -Raw | ConvertFrom-Json).version
+          if (-not $version) { throw 'Staging metadata is missing the version.' }
+          dotnet publish src/Desktop -c Release -r win-x64 --self-contained true `
+            /p:UseRuntimeAsync=true `
+            /p:Version=$version `
+            -o artifacts/AppPackages/portable/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('DotNetLab.Desktop.exe', 'wwwroot/index.html')) {
+            if (-not (Test-Path "artifacts/AppPackages/portable/win-x64/$file" -PathType Leaf)) {
+              throw "Portable Windows publish output is missing $file."
+            }
+          }
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v7

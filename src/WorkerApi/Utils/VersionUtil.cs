@@ -4,7 +4,7 @@ namespace DotNetLab;
 
 public static partial class VersionUtil
 {
-    private static readonly Lazy<string?> currentCommitHash = new(GetCurrentCommitHash);
+    private static readonly Lazy<(string? Version, string? CommitHash)> currentBuildInfo = new(GetCurrentBuildInfo);
 
     [GeneratedRegex(@"^(https?://)?(www\.)?github\.com/(?<owner>[^/]+)/(?<repo>[^/]+)(/|$)", RegexOptions.IgnoreCase)]
     private static partial Regex GitHubUrlPattern { get; }
@@ -18,8 +18,13 @@ public static partial class VersionUtil
     public static CommitLink CurrentCommit => field ??= new()
     {
         RepoUrl = "https://github.com/jjonescz/DotNetLab",
-        Hash = currentCommitHash.Value ?? string.Empty,
+        Hash = currentBuildInfo.Value.CommitHash ?? string.Empty,
     };
+
+    /// <summary>
+    /// Release version (e.g., <c>v1.2.3</c>) burned in at build time, if any.
+    /// </summary>
+    public static string? CurrentVersion => currentBuildInfo.Value.Version;
 
     public static string GetCommitUrl(string repoUrl, string commitHash)
         => $"{repoUrl}/commit/{commitHash}";
@@ -70,19 +75,22 @@ public static partial class VersionUtil
             : null;
     }
 
-    private static string? GetCurrentCommitHash()
+    private static (string? Version, string? CommitHash) GetCurrentBuildInfo()
     {
         var informationalVersion = typeof(VersionUtil).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion;
-
-        if (informationalVersion != null &&
-            TryParseInformationalVersion(informationalVersion, out _, out var commitHash))
+        if (informationalVersion is null)
         {
-            return commitHash;
+            return default;
         }
 
-        return null;
+        TryParseInformationalVersion(informationalVersion, out var version, out var commitHash);
+
+        // Release builds pass /p:Version=X.Y.Z; other builds keep the SDK default.
+        // (v1.0.0 was released long ago, so it cannot be confused with the default.)
+        var releaseVersion = string.IsNullOrWhiteSpace(version) || version == "1.0.0" ? null : $"v{version}";
+        return (releaseVersion, commitHash);
     }
 
     public static string GetShortCommitHash(string commitHash)
