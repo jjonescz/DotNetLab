@@ -69923,13 +69923,13 @@
                             .DeclaredAccessibility = Internal
                             .IsSealed = true
                             .IsDefinition = true
-                            .MetadataToken = 33554743
+                            .MetadataToken = 33554745
                             .MetadataName = "<PrivateImplementationDetails>"
                             .Name = "<PrivateImplementationDetails>"
                             .Language = "C#"
                             .Kind = NamedType
                           .UnderlyingSymbol = PENamedTypeSymbolNonGeneric "<PrivateImplementationDetails>"
-                            .MetadataToken = 33554743
+                            .MetadataToken = 33554745
                             .ConstructedFrom = PENamedTypeSymbolNonGeneric "<PrivateImplementationDetails>"
                             .ContainingSymbol = PEGlobalNamespaceSymbol ""
                             .DeclaredAccessibility = Internal
