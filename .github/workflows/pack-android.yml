@@ -102,6 +102,7 @@ jobs:
           /p:AndroidSigningKeyPass=${{ secrets.KEYSTORE_PASSWORD }}
           /p:ApplicationDisplayVersion=${{ steps.notes.outputs.version }}
           /p:ApplicationVersion=${{ steps.notes.outputs.version_code }}
+          /p:Version=${{ steps.notes.outputs.version }}
 
       - name: Upload to Play Store (internal track)
         env:

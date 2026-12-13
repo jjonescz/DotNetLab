@@ -134,6 +134,7 @@ else
 
     // Build the app package.
     exec("msbuild", "./eng/Wap/Wap.wapproj /noAutoResponse /v:m /m /bl /restore /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:UseRuntimeAsync=true " +
+        $"/p:Version={version} " +
         "/p:RequireDesktopBridge=true /p:UapAppxPackageBuildMode=StoreAndSideload /p:AppxBuildConfigurationSelection=x64");
 }
 

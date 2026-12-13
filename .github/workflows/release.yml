@@ -142,6 +142,7 @@ jobs:
 
           if [ "$DEPLOY_WEB" = "true" ]; then
             download_staging_artifact publish-web.yml web-staging staging/web
+            download_staging_artifact publish-web.yml web-staging-metadata staging/web-metadata
           fi
           if [ "$DEPLOY_ANDROID" = "true" ]; then
             download_staging_artifact pack-android.yml android-staging staging/android
@@ -159,6 +160,11 @@ jobs:
           set -euo pipefail
           if [ "$DEPLOY_WEB" = "true" ]; then
             test -f staging/web/index.html
+            jq -e \
+              --arg release_tag "$RELEASE_TAG" \
+              --arg commit_sha "$COMMIT_SHA" \
+              '.release_tag == $release_tag and .commit_sha == $commit_sha' \
+              staging/web-metadata/metadata.json
           fi
 
           if [ "$DEPLOY_ANDROID" = "true" ]; then

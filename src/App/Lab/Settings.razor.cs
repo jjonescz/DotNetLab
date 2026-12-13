@@ -5,7 +5,6 @@ namespace DotNetLab.Lab;
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(GitHubCommitResponse))]
-[JsonSerializable(typeof(GitHubBranchCommitsResponse))]
 internal sealed partial class SettingsJsonContext : JsonSerializerContext;
 
 internal sealed class GitHubCommitResponse
@@ -22,9 +21,4 @@ internal sealed class GitHubCommitResponse
     {
         public required DateTimeOffset Date { get; init; }
     }
-}
-
-internal sealed class GitHubBranchCommitsResponse
-{
-    public ImmutableArray<string> Tags { get; init; }
 }
