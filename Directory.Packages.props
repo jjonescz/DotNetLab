@@ -4,8 +4,8 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- We are not using package source mapping. -->
     <NoWarn>$(NoWarn);NU1507</NoWarn>
-    <NetCoreVersion>11.0.0</NetCoreVersion>
-    <MauiVersion>11.0.0</MauiVersion>
+    <NetCoreVersion>11.0.1</NetCoreVersion>
+    <MauiVersion>11.0.20</MauiVersion>
     <AspNetCoreVersion>$(NetCoreVersion)</AspNetCoreVersion>
     <RoslynBuild>26608.1</RoslynBuild>
     <RoslynVersion>5.15.0-1.$(RoslynBuild)</RoslynVersion>
