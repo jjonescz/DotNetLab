@@ -60,6 +60,13 @@ public enum SymbolDisplayKinds
     Both = Public | Internal,
 }
 
+[ProtoContract]
+public enum IlDisassembler
+{
+    IlSpy,
+    IlDasm,
+}
+
 /// <summary>
 /// These can be saved locally as user's preferences and
 /// also are saved with the input as they affect the output.
@@ -76,6 +83,7 @@ public sealed record CompilationPreferences
     public bool ShowOperations { get; init; }
     public bool ShowBoundNodes { get; init; }
     public bool ShowDeclarationDocument { get; init; }
+    public IlDisassembler IlDisassembler { get; init; }
     public bool DecodeCustomAttributeBlobs { get; init; }
     public bool ShowSequencePoints { get; init; }
     public bool FullIl { get; init; }
