@@ -187,7 +187,6 @@
                       .GetRefEscape() = "SafeContext<CurrentMethod>"
                       .Display = PENamedTypeSymbolNonGeneric "Int32"
                         .ExtendedSpecialType = ExtendedSpecialType
-                        .MetadataToken = 33554558
                         .ConstructedFrom = PENamedTypeSymbolNonGeneric "Int32"
                         .ContainingSymbol = PENestedNamespaceSymbol "System"
                           .ContainingSymbol = PEGlobalNamespaceSymbol ""
@@ -211,7 +210,6 @@
                                   .IsStrongName = true
                                 .Modules = [1]
                                   PEModuleSymbol "System.Runtime.dll"
-                                .MetadataToken = 536870913
                                 .MightContainExtensions = true
                                 .GlobalNamespace = PEGlobalNamespaceSymbol ""
                                 .Name = "System.Runtime"
@@ -272,7 +270,6 @@
                               .IsResolved = true
                               .Type = PENamedTypeSymbolNonGeneric "Void"
                                 .ExtendedSpecialType = ExtendedSpecialType
-                                .MetadataToken = 33554677
                                 .ConstructedFrom = PENamedTypeSymbolNonGeneric "Void"
                                 .ContainingSymbol = PENestedNamespaceSymbol "System"
                                 .DeclaredAccessibility = Public
