@@ -30,6 +30,9 @@
       </div>
     </IndexHtmlLoadingInfoFooter>
     <WasmEmitTypeScriptDefinitions>true</WasmEmitTypeScriptDefinitions>
+
+    <!-- Show full exception messages. -->
+    <UseSystemResourceKeys Condition="'$(Configuration)' == 'Debug'">false</UseSystemResourceKeys>
   </PropertyGroup>
 
   <ItemGroup>
