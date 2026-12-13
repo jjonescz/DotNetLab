@@ -125,7 +125,7 @@ jobs:
             local run_id
             run_id="$(
               gh api \
-                "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?event=push&head_sha=${commit_sha}&status=completed&per_page=100" \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=main&event=push&head_sha=${commit_sha}&status=completed&per_page=100" \
                 --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
             )"
             if [ -z "$run_id" ]; then
