@@ -162,8 +162,6 @@ public sealed class Compiler(
             (bool configExecutionSuccess, configDiagnostics) = await executeConfigurationAsync(configuration);
             if (!configExecutionSuccess)
             {
-                string configDiagnosticsText = configDiagnostics.GetDiagnosticsText(
-                    roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat);
                 ImmutableArray<DiagnosticData> failedConfigDiagnosticData = configDiagnostics
                     .Select(toDiagnosticData)
                     .Distinct()
@@ -180,7 +178,8 @@ public sealed class Compiler(
                             Language = compilationInput.Preferences.RoslynTestDiagnosticFormat
                                 ? CompiledAssembly.CSharpLanguageId
                                 : CompiledAssembly.DiagnosticsLanguageId,
-                            EagerText = configDiagnosticsText,
+                            LazyText = () => new(configDiagnostics.GetDiagnosticsText(
+                                roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat)),
                         },
                     ],
                     NumWarnings: configDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Warning),
@@ -320,9 +319,6 @@ public sealed class Compiler(
             .Concat(nonConfigDiagnostics);
         IEnumerable<Diagnostic> filteredDiagnostics = allDiagnostics.Where(filterDiagnostic);
 
-        string diagnosticsText = filteredDiagnostics.GetDiagnosticsText(
-            excludeSingleFileName: compilationInput.Preferences.ExcludeSingleFileNameInDiagnostics,
-            roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat);
         int numWarnings = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Warning);
         int numErrors = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Error);
 
@@ -518,7 +514,9 @@ public sealed class Compiler(
                     Language = compilationInput.Preferences.RoslynTestDiagnosticFormat
                         ? CompiledAssembly.CSharpLanguageId
                         : CompiledAssembly.DiagnosticsLanguageId,
-                    EagerText = diagnosticsText,
+                    LazyText = () => new(filteredDiagnostics.GetDiagnosticsText(
+                        excludeSingleFileName: compilationInput.Preferences.ExcludeSingleFileNameInDiagnostics,
+                        roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat)),
                 },
             ])
         {
