@@ -507,14 +507,20 @@ public sealed class CompilerProxyTests
         Assert.AreEqual(string.Empty, diagnosticsText);
     }
 
-    [TestMethod]
-    public async Task RoslynTestDiagnosticFormat()
+    [TestMethod, CombinatorialData]
+    public async Task RoslynTestDiagnosticFormat(BuildConfiguration? customRoslynVersion)
     {
-        var services = WorkerServices.CreateTest(TestContext);
-        const string source = "#error test";
+        using var httpMessageHandler = new MockHttpMessageHandler(TestContext);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler);
+
+        if (customRoslynVersion is { } c)
+        {
+            var compilerDependencyProvider = services.GetRequiredService<CompilerDependencyProvider>();
+            await compilerDependencyProvider.UseAsync(CompilerKind.Roslyn, "main", c);
+        }
 
         var compiled = await services.GetRequiredService<CompilerProxy>()
-            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }]))
+            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = "#error test" }]))
             {
                 Preferences = CompilationPreferences.Default with { RoslynTestDiagnosticFormat = true },
             });
