@@ -38,6 +38,7 @@ public sealed class TemplateCacheTests
             .Concat(actualOutput.GlobalOutputs);
         foreach (var output in allOutputs)
         {
+#pragma warning disable RS0030 // Do not use banned APIs - snapshot verification tests low-level output expansion and serialization
             string? value;
             try
             {
@@ -51,6 +52,7 @@ public sealed class TemplateCacheTests
 
             Assert.IsNotNull(value);
             Assert.AreEqual(value, output.Text);
+#pragma warning restore RS0030
         }
 
         Assert.IsTrue(cache.TryGetOutput(SavedState.From(input), out _, out var expectedOutput));

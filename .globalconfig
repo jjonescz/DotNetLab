@@ -32,3 +32,9 @@ dotnet_diagnostic.IDE0060.severity = warning
 
 # IDE0380: Remove unnecessary 'unsafe' modifier
 dotnet_diagnostic.IDE0380.severity = warning
+
+# RS0030: Do not use banned APIs
+dotnet_diagnostic.RS0030.severity = warning
+
+# RS0031: The list of banned symbols contains a duplicate
+dotnet_diagnostic.RS0031.severity = warning

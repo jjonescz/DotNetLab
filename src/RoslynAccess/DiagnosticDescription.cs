@@ -455,7 +455,7 @@ namespace Microsoft.CodeAnalysis.Test.Utilities
             var specifiers = ImmutableArray<string>.Empty;
             if (Regex.Matches(messageFormat, @"\{\d+(:\d+)?\}") is { Count: > 0 } matches)
             {
-                var builder = ArrayBuilder<string>.GetInstance();
+                var builder = ImmutableArray.CreateBuilder<string>();
                 foreach (Match match in matches)
                 {
                     // We use 0 as the position specifier, regardless of what it was in the original format string,
