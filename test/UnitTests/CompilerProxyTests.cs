@@ -37,8 +37,7 @@ public sealed class CompilerProxyTests
         var compiler = services.GetRequiredService<CompilerProxy>();
         var compiled = await compiler.CompileAsync(new(new([new() { FileName = "Input.cs", Text = "#error version" }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.Contains(expectedDiagnostic, diagnosticsText);
         Assert.AreEqual(0, compiled.NumWarnings);
@@ -132,8 +131,7 @@ public sealed class CompilerProxyTests
                     """,
             });
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual($"""
             (1,8): error CS1029: #error: 'version'
@@ -169,8 +167,7 @@ public sealed class CompilerProxyTests
             var compiled = await services.GetRequiredService<CompilerProxy>()
                 .CompileAsync(new(new([new() { FileName = "Input.cs", Text = "#error version" }])));
 
-            var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-            Assert.IsNotNull(diagnosticsText);
+            var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
             TestContext.WriteLine(diagnosticsText);
             Assert.AreEqual($"""
                 (1,8): error CS1029: #error: 'version'
@@ -242,19 +239,16 @@ public sealed class CompilerProxyTests
         var compiler = services.GetRequiredService<CompilerProxy>();
         var compiled = await compiler.CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runResult = await compiled.GetRequiredGlobalOutput("run").LoadAsync();
-        Assert.StartsWith("System.NullReferenceException:", runResult.Text);
-        Assert.Contains("Microsoft.Cci.MetadataWriter.CheckNameLength", runResult.Text);
-        Assert.AreEqual(MessageKind.Special, runResult.Metadata?.MessageKind);
+        var runText = await compiled.LoadOutputTextAsync("run", MessageKind.Special);
+        Assert.StartsWith("System.NullReferenceException:", runText);
+        Assert.Contains("Microsoft.Cci.MetadataWriter.CheckNameLength", runText);
 
         // Tree output is independent and doesn't crash.
-        var treeText = (await compiled.GetRequiredOutput("Input.cs", "tree").LoadAsync()).Text;
-        Assert.IsNotNull(treeText);
+        var treeText = await compiled.LoadOutputTextAsync("Input.cs", "tree");
         Assert.Contains("CompilationUnitSyntax", treeText);
     }
 
@@ -302,33 +296,32 @@ public sealed class CompilerProxyTests
 
             var compiled = await services.GetRequiredService<CompilerProxy>().CompileAsync(compilationInput);
 
-            var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-            Assert.IsNotNull(diagnosticsText);
+            var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
             TestContext.WriteLine("Diagnostics:");
             TestContext.WriteLine(diagnosticsText);
             TestContext.WriteLine(string.Empty);
             Assert.AreEqual(string.Empty, diagnosticsText);
 
-            var cSharpText = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+            var cSharpText = await compiled.LoadOutputTextAsync("cs");
             TestContext.WriteLine("C#:");
             TestContext.WriteLine(cSharpText);
             TestContext.WriteLine(string.Empty);
             Assert.Contains("class TestComponent", cSharpText);
 
-            var syntaxText = (await compiled.Files.First().Value.GetOutput("syntax")!.LoadAsync()).Text;
+            var syntaxText = await compiled.Files.First().Value.LoadOutputTextAsync("syntax");
             TestContext.WriteLine("Syntax:");
             TestContext.WriteLine(syntaxText);
             TestContext.WriteLine(string.Empty);
             Assert.Contains(expectedError ?? "RazorDocument", syntaxText);
 
-            var irText = (await compiled.Files.First().Value.GetOutput("ir")!.LoadAsync()).Text;
+            var irText = await compiled.Files.First().Value.LoadOutputTextAsync("ir");
             TestContext.WriteLine("IR:");
             TestContext.WriteLine(irText);
             TestContext.WriteLine(string.Empty);
             Assert.Contains(expectedError ?? "component.1.0", irText);
             Assert.Contains(expectedError ?? "TestComponent", irText);
 
-            var htmlText = (await compiled.Files.First().Value.GetOutput("html")!.LoadAsync()).Text;
+            var htmlText = await compiled.Files.First().Value.LoadOutputTextAsync("html", run.ExpectedErrors ? MessageKind.Special : MessageKind.Normal);
             TestContext.WriteLine("HTML:");
             TestContext.WriteLine(htmlText);
             TestContext.WriteLine(string.Empty);
@@ -375,17 +368,16 @@ public sealed class CompilerProxyTests
                 Preferences = CompilationPreferences.Default with { ShowDeclarationDocument = showDeclarationDocument },
             });
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var cSharpText = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        var cSharpText = await compiled.LoadOutputTextAsync("cs");
         TestContext.WriteLine(cSharpText);
         Assert.Contains("class TestComponent", cSharpText);
         Assert.Contains("AddComponentParameter", cSharpText);
 
-        var generatedCSharpText = (await compiled.GetRequiredOutput("TestComponent.razor", "gcs").LoadAsync()).Text;
+        var generatedCSharpText = await compiled.LoadOutputTextAsync("TestComponent.razor", "gcs");
         TestContext.WriteLine(generatedCSharpText);
         if (showDeclarationDocument && toolchain == RazorToolchain.InternalApi && strategy == RazorStrategy.Runtime)
         {
@@ -405,7 +397,7 @@ public sealed class CompilerProxyTests
             }
         }
 
-        var htmlText = (await compiled.Files.Single().Value.GetRequiredOutput("html").LoadAsync()).Text;
+        var htmlText = await compiled.Files.Single().Value.LoadOutputTextAsync("html");
         TestContext.WriteLine(htmlText);
         Assert.AreEqual("<div>42</div>", htmlText);
     }
@@ -428,15 +420,13 @@ public sealed class CompilerProxyTests
             Preferences = CompilationPreferences.Default with { ShowDeclarationDocument = true },
         });
 
-        var diagnostics = implementation.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnostics);
+        var diagnostics = await implementation.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         Assert.Contains("RZ10012", diagnostics);
-        Assert.AreEqual(diagnostics, declaration.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+        Assert.AreEqual(diagnostics, await declaration.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
 
-        var razorDiagnostics = implementation.GetRequiredOutput("TestComponent.razor", "razorErrors").Text;
-        Assert.IsNotNull(razorDiagnostics);
+        var razorDiagnostics = await implementation.LoadOutputTextAsync("TestComponent.razor", "razorErrors");
         Assert.Contains("RZ10012", razorDiagnostics);
-        Assert.AreEqual(razorDiagnostics, declaration.GetRequiredOutput("TestComponent.razor", "razorErrors").Text);
+        Assert.AreEqual(razorDiagnostics, await declaration.LoadOutputTextAsync("TestComponent.razor", "razorErrors"));
 
         foreach (var compiled in new[] { implementation, declaration })
         {
@@ -472,8 +462,7 @@ public sealed class CompilerProxyTests
                 RazorStrategy = strategy,
             });
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
     }
@@ -496,8 +485,7 @@ public sealed class CompilerProxyTests
                     """,
             });
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual("""
             (1,1): error CS0227: Unsafe code may only appear if compiling with /unsafe
@@ -514,8 +502,7 @@ public sealed class CompilerProxyTests
                     """,
             });
 
-        diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
     }
@@ -534,11 +521,32 @@ public sealed class CompilerProxyTests
 
         var diagnosticsOutput = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType);
         Assert.AreEqual(CompiledAssembly.CSharpLanguageId, diagnosticsOutput.Language);
+        Assert.IsFalse(diagnosticsOutput.IsLoaded);
         Assert.AreEqual("""
             // (1,8): error CS1029: #error: 'test'
             // #error test
             Diagnostic(ErrorCode.ERR_ErrorDirective, "test").WithArguments("test").WithLocation(1, 8)
-            """.ReplaceLineEndings(), diagnosticsOutput.Text);
+            """.ReplaceLineEndings(), await diagnosticsOutput.LoadTextAsync());
+    }
+
+    [TestMethod]
+    public async Task ConfigurationFile_ErrorOutputLoadsOnDemand()
+    {
+        using var httpMessageHandler = new MockHttpMessageHandler(TestContext);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = "class C;" }]))
+            {
+                Configuration = """
+                    #error configuration
+                    return;
+                    """,
+            });
+
+        Assert.AreEqual(1, compiled.NumErrors);
+        var diagnosticsOutput = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType);
+        Assert.IsFalse(diagnosticsOutput.IsLoaded);
+        Assert.Contains("/Configuration.cs(1,8): error CS1029: #error: 'configuration'", await diagnosticsOutput.LoadTextAsync());
     }
 
     [TestMethod]
@@ -562,8 +570,7 @@ public sealed class CompilerProxyTests
                     """,
             });
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual("""
             (1,7): error CS0518: Predefined type 'System.Object' is not defined or imported
@@ -589,12 +596,11 @@ public sealed class CompilerProxyTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = code }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var cSharpText = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        var cSharpText = await compiled.LoadOutputTextAsync("cs");
         TestContext.WriteLine(cSharpText);
         Assert.Contains("[Extension]", cSharpText);
     }
@@ -657,8 +663,7 @@ public sealed class CompilerProxyTests
                 },
             ])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual("""
             (5,6): warning CS9159: Nullability of reference types in type of parameter 'param2' doesn't match interceptable method 'C.Method1(string?)'.
@@ -745,7 +750,7 @@ public class C
 
         var compiled = await compiler.CompileAsync(new(new([new() { FileName = "Program.cs", Text = code }])));
 
-        string ilText = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        string ilText = await compiled.LoadOutputTextAsync("il");
         Assert.DoesNotContain("\t", ilText);
 
         // Verify that the IL contains expected content
@@ -801,12 +806,11 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var ilText = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        var ilText = await compiled.LoadOutputTextAsync("il");
         TestContext.WriteLine(ilText);
         Assert.AreEqual(debug, ilText.Contains("nop"));
     }
@@ -824,8 +828,7 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
 
         if (old)
@@ -864,7 +867,7 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
+        var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnostics);
         Assert.AreEqual(0, compiled.NumWarnings);
         Assert.AreEqual(updatedRules ? 1 : 0, compiled.NumErrors);
@@ -900,8 +903,8 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        Assert.AreEqual(string.Empty, compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
-        var ilText = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        Assert.AreEqual(string.Empty, await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
+        var ilText = await compiled.LoadOutputTextAsync("il");
         TestContext.WriteLine(ilText);
         Assert.AreEqual(version == "2", ilText.Contains("System.Diagnostics.CodeAnalysis.RequiresUnsafeAttribute"));
     }
@@ -970,7 +973,7 @@ public class C
             Assert.AreEqual(2, diagnostic.StartLineNumber);
         }
 
-        var ilText = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        var ilText = await compiled.LoadOutputTextAsync("il");
         Assert.Contains("int32* P", ilText);
     }
 
@@ -983,8 +986,7 @@ public class C
         var compiler = services.GetRequiredService<CompilerProxy>();
 
         var old = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, "5.0"));
-        var oldDiagnostics = old.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(oldDiagnostics);
+        var oldDiagnostics = await old.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(oldDiagnostics);
         Assert.AreEqual(1, old.NumErrors);
         Assert.Contains("error RZ1017: Unexpected literal following the 'typeparam' directive. Expected 'line break'.", oldDiagnostics);
@@ -992,18 +994,18 @@ public class C
         foreach (var version in new[] { "6.0", "Preview", "Latest", "Experimental" })
         {
             var compiled = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, version));
-            var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
+            var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
             TestContext.WriteLine(diagnostics);
             Assert.AreEqual(string.Empty, diagnostics, version);
-            var generated = (await compiled.GetRequiredOutput("TestComponent.razor", "gcs").LoadAsync()).Text;
+            var generated = await compiled.LoadOutputTextAsync("TestComponent.razor", "gcs");
             Assert.Contains("where T : class", generated, version);
         }
 
         var reset = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, "5.0"));
         Assert.AreEqual(1, reset.NumErrors);
         var defaultVersion = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, null));
-        Assert.AreEqual(string.Empty, defaultVersion.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
-        Assert.Contains("where T : class", (await defaultVersion.GetRequiredOutput("TestComponent.razor", "gcs").LoadAsync()).Text);
+        Assert.AreEqual(string.Empty, await defaultVersion.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
+        Assert.Contains("where T : class", await defaultVersion.LoadOutputTextAsync("TestComponent.razor", "gcs"));
     }
 
     [TestMethod]
@@ -1036,10 +1038,10 @@ public class C
         var compiler = services.GetRequiredService<CompilerProxy>();
 
         var compiled = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, null));
-        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
+        var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnostics);
         Assert.AreEqual(string.Empty, diagnostics);
-        Assert.Contains("where T : class", (await compiled.GetRequiredOutput("TestComponent.razor", "gcs").LoadAsync()).Text);
+        Assert.Contains("where T : class", await compiled.LoadOutputTextAsync("TestComponent.razor", "gcs"));
 
         compiled = await compiler.CompileAsync(CreateRazorLangVersionInput(toolchain, "Preview"));
         Assert.AreEqual(0, compiled.NumErrors);
@@ -1077,8 +1079,7 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
 
         // .NET Framework does not have nullable-annotated `Debug.Assert` API.
@@ -1118,20 +1119,19 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var cSharpText = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        var cSharpText = await compiled.LoadOutputTextAsync("cs");
         TestContext.WriteLine(cSharpText);
         Assert.Contains("EmailRegex", cSharpText);
 
-        var ilText = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        var ilText = await compiled.LoadOutputTextAsync("il");
         TestContext.WriteLine(ilText);
         Assert.Contains("EmailRegex", ilText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -1156,12 +1156,11 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -1190,12 +1189,11 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -1230,12 +1228,11 @@ public class C
                 new() { FileName = "Input.razor", Text = razorSource },
             ])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var csText = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        var csText = await compiled.LoadOutputTextAsync("cs");
         TestContext.WriteLine(csText);
         Assert.Contains("__builder.OpenComponent<FluentButton>", csText);
     }
@@ -1268,15 +1265,14 @@ public class C
                     """ : null,
             });
 
-        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
+        var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnostics);
         Assert.AreEqual(!runAnalyzers && warningsAsErrors ? 1 : 0, compiled.NumErrors);
         Assert.AreEqual(runAnalyzers || warningsAsErrors ? 1 : 2, compiled.NumWarnings);
         compiled.Diagnostics.Where(d => d.Severity == DiagnosticDataSeverity.Warning)
             .Select(d => d.Id).Should().BeEquivalentTo(runAnalyzers || warningsAsErrors ? ["CS0168"] : new[] { "CS0168", "CS0649" });
-        Assert.IsNotNull(diagnostics);
         Assert.AreEqual(!runAnalyzers, diagnostics.Contains("CS0649", StringComparison.Ordinal));
-        Assert.Contains("Read", (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
+        Assert.Contains("Read", await compiled.LoadOutputTextAsync("il"));
     }
 
     [TestMethod, CombinatorialData]
@@ -1322,7 +1318,7 @@ public class C
         Assert.AreEqual(0, compiled.NumWarnings);
         var diagnostic = Assert.ContainsSingle(compiled.Diagnostics.Where(d => d.Severity == DiagnosticDataSeverity.Error));
         Assert.AreEqual("CS0168", diagnostic.Id);
-        Assert.Contains("void M (", (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
+        Assert.Contains("void M (", await compiled.LoadOutputTextAsync("il"));
     }
 
     [TestMethod, CombinatorialData]
@@ -1344,12 +1340,12 @@ public class C
                 },
             ])));
 
-        TestContext.WriteLine(compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+        TestContext.WriteLine(await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
         Assert.AreEqual(1, compiled.NumErrors);
         Assert.AreEqual(0, compiled.NumWarnings);
         var diagnostic = Assert.ContainsSingle(compiled.Diagnostics.Where(d => d.Severity == DiagnosticDataSeverity.Error));
         Assert.AreEqual("TEST001", diagnostic.Id);
-        Assert.Contains("Read", (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
+        Assert.Contains("Read", await compiled.LoadOutputTextAsync("il"));
     }
 
     [TestMethod, CombinatorialData]
@@ -1376,10 +1372,9 @@ public class C
         Assert.AreEqual(0, compiled.NumWarnings);
         var hidden = compiled.Diagnostics.Should().ContainSingle(d => d.Id == "CS8019").Which;
         Assert.AreEqual(includeHidden ? DiagnosticDataSeverity.Info : DiagnosticDataSeverity.Hint, hidden.Severity);
-        var text = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(text);
+        var text = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         Assert.AreEqual(includeHidden, text.Contains("CS8019", StringComparison.Ordinal));
-        Assert.IsEmpty((await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
+        Assert.IsEmpty(await compiled.LoadOutputTextAsync("il"));
     }
 
     [TestMethod, CombinatorialData]
@@ -1412,7 +1407,7 @@ public class C
                     """,
             });
 
-        TestContext.WriteLine(compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+        TestContext.WriteLine(await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
         // error CS8055: Cannot emit debug information for a source text without encoding.
         var diagnostic = Assert.ContainsSingle(compiled.Diagnostics.Where(d => d.Severity == DiagnosticDataSeverity.Error));
         Assert.AreEqual("CS8055", diagnostic.Id);
@@ -1446,12 +1441,11 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -1480,15 +1474,14 @@ public class C
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual("""
             (2,1): warning LAB: Cannot find a version for package 'Microsoft.CodeAnalysis' in range '[1000.0.0, )'.
                 #:package Microsoft.CodeAnalysis@1000
             """.ReplaceLineEndings(), diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -1529,8 +1522,7 @@ public class C
             new() { FileName = "Options.cs", Text = "#:property RunAnalyzers=true" },
         ])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 

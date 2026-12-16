@@ -632,8 +632,7 @@ public sealed class LanguageServiceTests
         var compiled = await compiler.CompileAsync(input);
         await languageServices.OnCompilationFinishedAsync();
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual("""
             /test.cs(100,12): error CS0266: Cannot implicitly convert type 'object' to 'string'. An explicit conversion exists (are you missing a cast?)
@@ -860,7 +859,7 @@ public sealed class LanguageServiceTests
             compiled.Diagnostics.Any(d => d.Id == "SYSLIB1054").Should().Be(runAnalyzers);
             if (runAnalyzers)
             {
-                compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text.Should()
+                (await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType)).Should()
                     .Contain("info SYSLIB1054:");
             }
             await languageServices.OnCompilationFinishedAsync();
@@ -1840,7 +1839,7 @@ public sealed class LanguageServiceTests
         compiled = await compiler.CompileAsync(input);
         compiled.NumErrors.Should().Be(0);
         compiled.NumWarnings.Should().Be(0);
-        compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text.Should().NotContain("AsyncFixer01");
+        (await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType)).Should().NotContain("AsyncFixer01");
         await languageServices.OnCompilationFinishedAsync();
         markers = await languageServices.GetDiagnosticsAsync(uri);
         markers.Should().NotContain(m => m.GetCode() == "AsyncFixer01");

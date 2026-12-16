@@ -801,12 +801,11 @@ public sealed class JitDisassemblerTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = code }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var asmText = (await compiled.GetRequiredGlobalOutput("asm").LoadAsync()).Text;
+        var asmText = await compiled.LoadOutputTextAsync("asm");
         TestContext.WriteLine(asmText);
         Assert.DoesNotContain("JIT disassembler is not available.", asmText);
         Assert.DoesNotContain("Failed to find JIT output.", asmText);

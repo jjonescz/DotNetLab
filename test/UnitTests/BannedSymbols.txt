@@ -1,0 +1,9 @@
+M:DotNetLab.CompiledFileOutput.LoadAsync(DotNetLab.CompiledFileLoadOptions@);Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileOutput.Text;Use LoadTextAsync, LoadOutputTextAsync, or IsLoaded from TestUtil instead
+P:DotNetLab.CompiledFileOutput.Metadata;Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileOutput.EagerText;Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileOutput.LazyText;Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileOutput.LazyTextAndMetadata;Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+M:DotNetLab.CompiledFileOutput.SetEagerText(System.String);Use LoadTextAsync or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileLazyResult.Text;Use GetText, LoadTextAsync, or LoadOutputTextAsync from TestUtil instead
+P:DotNetLab.CompiledFileLazyResult.Metadata;Use GetText, LoadTextAsync, or LoadOutputTextAsync from TestUtil instead

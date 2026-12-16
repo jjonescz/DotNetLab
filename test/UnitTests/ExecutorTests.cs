@@ -51,7 +51,7 @@ public sealed class ExecutorTests
         {
             var output = await executor.HandleAsync(new WorkerInputMessage.GetOutput(
                 nextInput, File: null, OutputType: CompiledAssembly.DiagnosticsOutputType) { Id = 2 });
-            Assert.Contains("replacement", output.Text);
+            Assert.Contains("replacement", output.GetText());
         }
 
         // Deliver the original notification after a later request has had a chance to replace LastResult.
@@ -94,8 +94,7 @@ public sealed class ExecutorTests
 
         Assert.AreEqual(runAnalyzers && analyzerError ? 1 : 0, compiled.NumErrors);
         Assert.AreEqual(runAnalyzers && !analyzerError ? 1 : 0, compiled.NumWarnings);
-        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnostics);
+        var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         if (runAnalyzers)
         {
             Assert.Contains(analyzerError ? "error RS0030:" : "warning RS0030:", diagnostics);
@@ -105,8 +104,8 @@ public sealed class ExecutorTests
             Assert.AreEqual(string.Empty, diagnostics);
         }
 
-        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
-        var html = (await compiled.GetRequiredOutput("TestComponent.razor", "html").LoadAsync()).Text;
+        var run = await compiled.LoadOutputTextAsync("run");
+        var html = await compiled.LoadOutputTextAsync("TestComponent.razor", "html");
         TestContext.WriteLine(run);
         TestContext.WriteLine(html);
         Assert.AreEqual("""
@@ -158,18 +157,17 @@ public sealed class ExecutorTests
         Assert.AreEqual(0, compiled.NumWarnings);
         var diagnostic = Assert.ContainsSingle(compiled.Diagnostics.Where(d => d.Severity == DiagnosticDataSeverity.Error));
         Assert.AreEqual("CS0168", diagnostic.Id);
-        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnostics);
+        var diagnostics = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         Assert.Contains("error CS0168:", diagnostics);
-        Assert.Contains("void M (", (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
+        Assert.Contains("void M (", await compiled.LoadOutputTextAsync("il"));
         Assert.AreEqual("""
             Exit code: 0
             Stdout:
             executed
             Stderr:
 
-            """.ReplaceLineEndings("\n"), (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text);
-        Assert.AreEqual("<div>rendered</div>", (await compiled.GetRequiredOutput("TestComponent.razor", "html").LoadAsync()).Text);
+            """.ReplaceLineEndings("\n"), await compiled.LoadOutputTextAsync("run"));
+        Assert.AreEqual("<div>rendered</div>", await compiled.LoadOutputTextAsync("TestComponent.razor", "html"));
     }
 
     [TestMethod, CombinatorialData]
@@ -204,9 +202,9 @@ public sealed class ExecutorTests
         Assert.AreEqual(2, compiled.NumErrors);
         Assert.AreEqual(0, compiled.NumWarnings);
         Assert.Contains("CS8019", compiled.Diagnostics.Select(d => d.Id));
-        Assert.IsEmpty((await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text);
-        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
-        var html = (await compiled.GetRequiredOutput("TestComponent.razor", "html").LoadAsync()).Text;
+        Assert.IsEmpty(await compiled.LoadOutputTextAsync("il"));
+        var run = await compiled.LoadOutputTextAsync("run");
+        var html = await compiled.LoadOutputTextAsync("TestComponent.razor", "html");
         Assert.Contains("error CS0117:", run);
         Assert.Contains("error CS0117:", html);
         Assert.DoesNotContain("CS8019", run);
@@ -235,12 +233,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = code }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 42
@@ -267,12 +264,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.csx", Text = code }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual(string.Format("""
             Exit code: 0
@@ -304,12 +300,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = $"Input.{ext}", Text = code }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         var expectedExitCode = script ? 0 : 42;
         var expectedStdout = script
@@ -385,12 +380,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.AreEqual("""
             Exit code: 0
@@ -420,12 +414,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.StartsWith(string.Format("""
             Exit code: -532462766
@@ -461,12 +454,11 @@ public sealed class ExecutorTests
         var compiled = await services.GetRequiredService<CompilerProxy>()
             .CompileAsync(new(new([new() { FileName = "Input.cs", Text = source }])));
 
-        var diagnosticsText = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
-        Assert.IsNotNull(diagnosticsText);
+        var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
-        var runText = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        var runText = await compiled.LoadOutputTextAsync("run");
         TestContext.WriteLine(runText);
         Assert.StartsWith(string.Format("""
             Exit code: -532462766
