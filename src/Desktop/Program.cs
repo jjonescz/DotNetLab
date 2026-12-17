@@ -257,14 +257,49 @@ file sealed class DesktopCompilerOutputPlugin : ICompilerOutputPlugin
 
 file sealed class CommandExecutor : ICommandExecutor
 {
-    public async Task<ProcessTextOutput> RunAsync(string fileName, IEnumerable<string>? arguments = null)
+    public ICommandExecution Begin()
     {
-        using var _ = Directory.CreateDisposableTempSubdirectory(prefix: "dnlab-exec-", out var workdir);
-        return await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fileName, arguments ?? [])
+        var workDirDisposable = Directory.CreateDisposableTempSubdirectory(prefix: "dnlab-exec-", out var workDir);
+        return new CommandExecution(workDirDisposable, workDir);
+    }
+}
+
+file sealed class CommandExecution(
+    IDisposable workDirDisposable,
+    DirectoryInfo workDir)
+    : ICommandExecution
+{
+    public async ValueTask DisposeAsync() { workDirDisposable.Dispose(); }
+
+    public async Task<string> AddFileAsync<T>(
+        string fileName,
+        T arg,
+        Func<T, ArraySegment<byte>> bytes,
+        Func<T, Stream> stream)
+    {
+        var fullPath = Path.Join(workDir.FullName, fileName);
+
+        using (var fileStream = File.OpenWrite(fullPath))
         {
-            WorkingDirectory = workdir.FullName,
+            await stream(arg).CopyToAsync(fileStream);
+        }
+
+        return fullPath;
+    }
+
+    public async Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
+    {
+        var result = await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fileName, arguments ?? [])
+        {
+            WorkingDirectory = workDir.FullName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         });
+        return new CommandResult
+        {
+            ExitCode = result.ExitStatus.ExitCode,
+            StandardOutput = result.StandardOutput,
+            StandardError = result.StandardError,
+        };
     }
 }

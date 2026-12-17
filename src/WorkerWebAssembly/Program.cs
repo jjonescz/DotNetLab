@@ -20,6 +20,7 @@ var services = WorkerServices.Create(
     configureServices: (services) =>
     {
         services.AddScoped<IFileSystem, WebFileSystem>();
+        services.AddScoped<ICommandExecutor, WebCommandExecutor>();
         services.AddScoped<Func<DotNetBootConfig?>>(static _ => static () =>
         {
             string json = WorkerInterop.GetDotNetConfig();

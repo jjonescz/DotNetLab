@@ -6,22 +6,21 @@ public sealed class IlDasmDisassembler(ICommandExecutor commandExecutor)
     {
         const string ildasmExecutable = "ildasm";
 
-        using var _ = Directory.CreateDisposableTempSubdirectory(prefix: "dnlab-dll-", out var tempDir);
+        await using var execution = commandExecutor.Begin();
 
-        var inputFilePath = Path.Join(tempDir.FullName, "input.dll");
-        using (var dllFile = File.OpenWrite(inputFilePath))
-        {
-            peStream.Position = 0;
-            await peStream.CopyToAsync(dllFile);
-        }
+        var inputFilePath = await execution.AddFileAsync(
+            fileName: "input.dll",
+            arg: peStream,
+            bytes: s => s.TryGetBuffer(out var buffer) ? buffer : s.ToArray(),
+            stream: s => { s.Position = 0; return s; });
 
-        var outputFilePath = Path.Join(tempDir.FullName, "output.il");
-        var result = await commandExecutor.RunAsync(ildasmExecutable, ["-utf8", $"-out={outputFilePath}", inputFilePath]);
+        IEnumerable<string> arguments = ["-utf8", inputFilePath];
+        var result = await execution.RunAsync(ildasmExecutable, arguments);
 
-        if (result.ExitStatus.ExitCode != 0)
+        if (result.ExitCode != 0)
         {
             throw new InvalidOperationException($"""
-                {ildasmExecutable} failed with exit code {result.ExitStatus.ExitCode}.
+                '{ildasmExecutable} {arguments.JoinToString(" ")}' failed with exit code {result.ExitCode}.
                 stdout:
                 {result.StandardOutput}
                 stderr:
@@ -29,7 +28,7 @@ public sealed class IlDasmDisassembler(ICommandExecutor commandExecutor)
                 """);
         }
 
-        var il = await File.ReadAllTextAsync(outputFilePath);
+        var il = result.StandardOutput;
 
         if (fullIl)
         {
