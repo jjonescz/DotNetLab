@@ -10,6 +10,16 @@
     <ProjectReference Include="..\Worker\Worker.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageDownload Include="runtime.linux-musl-arm64.Microsoft.NETCore.ILDAsm" Version="[$(NetCoreVersion)]" />
+  </ItemGroup>
+  <PropertyGroup>
+    <IlDasmNativeDir>$(NuGetPackageRoot)\runtime.linux-musl-arm64.microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\linux-musl-arm64\native\</IlDasmNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(IlDasmNativeDir)ildasm" CopyToOutputDirectory="IfDifferent" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <NpmWorkspace>dnlab-worker</NpmWorkspace>
   </PropertyGroup>

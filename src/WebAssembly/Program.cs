@@ -54,6 +54,7 @@ file sealed class WebAssemblyWorkerConfigurer : IWorkerConfigurer
     public void ConfigureWorkerServices(ServiceCollection services)
     {
         services.AddScoped<IFileSystem, WebFileSystem>();
+        services.AddScoped<ICommandExecutor, WebCommandExecutor>();
     }
 }
 
@@ -86,5 +87,29 @@ file sealed class WebAssemblyCompilerOutputPlugin : ICompilerOutputPlugin
 
         outputDisclaimer = OutputDisclaimer.None;
         return result.Text;
+    }
+}
+
+file sealed class WebCommandExecutor : ICommandExecutor
+{
+    public ICommandExecution Begin() => new WebCommandExecution();
+}
+
+file sealed class WebCommandExecution : ICommandExecution
+{
+    public ValueTask DisposeAsync() => default;
+
+    public Task<string> AddFileAsync<T>(string fileName, T arg, Func<T, ArraySegment<byte>> bytes, Func<T, Stream> stream)
+    {
+        return Task.FromResult(fileName);
+    }
+
+    public Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
+    {
+        throw new DotNetLabException($"""
+            Please enable 'Settings' > 'Advanced' > 'Compile in a background worker thread' to run command '{fileName}' on the web.
+            Alternatively, use a native app instead ({App.NativeAppsLink}).
+
+            """);
     }
 }

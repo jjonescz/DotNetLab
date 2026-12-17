@@ -1,22 +1,167 @@
-import { createKernel, type KernelInstance } from 'unkernel/web';
+import { createKernel, ExecResult, type KernelInstance } from 'unkernel/web';
+import type { IMemoryView } from '../../../WebAssembly/wwwroot/dotnet';
 
-let _vm: KernelInstance | undefined;
+let vmPromise: Promise<KernelInstance> | undefined;
+const stagedFiles = new Map<string, Promise<string>>();
+const addedFiles = new Set<string>();
 
-async function getOrCreateVm(): Promise<KernelInstance> {
-    if (_vm === undefined) {
-        _vm = await createKernel();
+export async function addFile(file: string, content: IMemoryView): Promise<string> {
+    try {
+        const byteLength = content.byteLength;
+        const vm = await getOrCreateVm();
+        const shm = await vm.shm!.create(file, byteLength, { mode: 0o644 });
+        addedFiles.add(file);
+        try {
+            let offset = 0;
+            for (const view of shm.views(0, byteLength)) {
+                const end = offset + view.byteLength;
+                if (end === byteLength) {
+                    content.copyTo(view, offset);
+                } else {
+                    view.set(content.slice(offset, end) as Uint8Array);
+                }
+                offset = end;
+            }
+        } finally {
+            await shm.close();
+        }
+        return `/dev/shm/${file}`;
+    } finally {
+        content.dispose();
     }
-
-    return _vm;
 }
 
-export async function run(): Promise<string> {
+export async function removeAddedFiles(): Promise<void> {
     const vm = await getOrCreateVm();
-    let output = '';
-    vm.onOutput((bytes) => {
-        output += new TextDecoder().decode(bytes);
-    });
-    vm.write("uname -a; poweroff\n");
-    await vm.exited;
-    return output;
+    for (const file of addedFiles) {
+        try {
+            await vm.exec('rm', ['-f', `/dev/shm/${file}`]);
+        } catch {
+            // Ignore errors
+        }
+    }
+    addedFiles.clear();
+}
+
+export async function runCommand(file: string, args?: readonly string[]): Promise<ExecResult<string>> {
+    const [vm, guestPath] = await Promise.all([
+        getOrCreateVm(),
+        ensureFile(file),
+    ]);
+    return await vm.exec(guestPath, args);
+}
+
+function getOrCreateVm(): Promise<KernelInstance> {
+    return (vmPromise ??= initVm().catch((err) => {
+        vmPromise = undefined;
+        throw err;
+    }));
+}
+
+async function initVm(): Promise<KernelInstance> {
+    // libs.tar.gz is built in build.mjs and contains musl + libgcc_s + libstdc++ from Alpine.
+    const libsUrl = new URL(/* @vite-ignore */ './assets/libs.tar.gz', import.meta.url).href;
+    const [vm, response] = await Promise.all([
+        createKernel({ shm: true }),
+        fetch(libsUrl),
+    ]);
+
+    if (!response.ok || !response.body) {
+        throw new Error(`Failed to fetch '${libsUrl}': ${response.status} ${response.statusText}`);
+    }
+
+    const contentEncoding = response.headers.get('content-encoding')?.toLowerCase();
+    const isDecompressed = contentEncoding?.split(',').some((v) => v.trim() === 'gzip');
+    const tarStream = isDecompressed
+        ? response.body
+        : response.body.pipeThrough(new DecompressionStream('gzip'));
+
+    await pipeToCommand(
+        vm,
+        tarStream,
+        'tar',
+        ['-xf', '-', '-C', '/'],
+        'Failed to unpack runtime libraries',
+    );
+
+    return vm;
+}
+
+function ensureFile(file: string, options: StageFileOptions = {}): Promise<string> {
+    let staged = stagedFiles.get(file);
+    if (!staged) {
+        staged = stageFile(file, options).catch((err) => {
+            stagedFiles.delete(file);
+            throw err;
+        });
+        stagedFiles.set(file, staged);
+    }
+    return staged;
+}
+
+type StageFileOptions = Readonly<Partial<{ exactUncompressedByteLength: number }>>;
+
+async function stageFile(file: string, options: StageFileOptions = {}): Promise<string> {
+    const url = new URL(encodeURIComponent(file), self.location.href);
+    const [vm, response] = await Promise.all([
+        getOrCreateVm(),
+        fetch(url),
+    ]);
+
+    if (!response.ok || !response.body) {
+        throw new Error(`Failed to fetch '${url}': ${response.status} ${response.statusText}`);
+    }
+
+    if (response.headers.get('content-type')?.startsWith('text/html')) {
+        throw new Error(`Failed to fetch '${url}': received HTML content`);
+    }
+
+    const guestPath = `/dev/shm/${file}`;
+
+    if (options.exactUncompressedByteLength !== undefined) {
+        const shmFile = await vm.shm!.create(file, options.exactUncompressedByteLength, { mode: 0o755 });
+        let offset = 0;
+        for await (const chunk of response.body) {
+            await shmFile.write(offset, chunk);
+            offset += chunk.byteLength;
+        }
+        await shmFile.close();
+
+        return guestPath;
+    }
+
+    await pipeToCommand(
+        vm,
+        response.body,
+        'sh',
+        ['-c', 'cat > "$1" && chmod 0755 "$1"', 'sh', guestPath],
+        `Failed to stage '${file}'`,
+    );
+
+    return guestPath;
+}
+
+async function pipeToCommand(
+    vm: KernelInstance,
+    stream: ReadableStream<Uint8Array>,
+    file: string,
+    args: readonly string[],
+    errorPrefix: string,
+): Promise<void> {
+    const proc = await vm.spawn(file, args, { pty: false });
+    proc.stdout.cancel(); // required by unkernel when stdout isn't read
+    const stderrPromise = new Response(proc.stderr).text();
+
+    const [, ended] = await Promise.all([
+        stream.pipeTo(proc.stdin).catch((err) => {
+            if ((err as { code?: string })?.code !== 'EPIPE') {
+                throw err;
+            }
+        }),
+        proc.ended,
+    ]);
+
+    if (ended.type !== 'exit' || ended.code !== 0) {
+        throw new Error(`${errorPrefix} (${ended.type}): ${await stderrPromise}`);
+    }
 }
