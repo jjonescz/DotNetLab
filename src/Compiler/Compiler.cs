@@ -472,7 +472,9 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
+#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
                         return new(getIlAsync(peFile));
+#pragma warning restore CA2025
                     },
                 },
                 new()
