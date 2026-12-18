@@ -193,7 +193,9 @@ static async Task<Baseline?> findStagingBaselineAsync(
         }
     }
 
-    return candidates.MaxBy(candidate => candidate.Timestamp);
+    return candidates.Count == 0
+        ? null
+        : candidates.MaxBy(candidate => candidate.Timestamp);
 }
 
 static async Task<Baseline?> findReleaseBaselineAsync(
@@ -230,7 +232,9 @@ static async Task<Baseline?> findReleaseBaselineAsync(
         }
     }
 
-    return candidates.MaxBy(candidate => candidate.Timestamp);
+    return candidates.Count == 0
+        ? null
+        : candidates.MaxBy(candidate => candidate.Timestamp);
 }
 
 static string getSingleAndroidPackage(string destination)
