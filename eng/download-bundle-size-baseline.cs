@@ -46,6 +46,7 @@ if (candidates.Length == 0)
 var baseline = candidates.MaxBy(candidate => candidate.Timestamp);
 
 var version = string.Empty;
+var versionCode = string.Empty;
 string bundlePath;
 if (baseline.Kind == BaselineKind.Staging)
 {
@@ -79,8 +80,12 @@ if (baseline.Kind == BaselineKind.Staging)
             : getSingleAndroidPackage(destination);
     }
 
-    version = JsonNode.Parse(await File.ReadAllTextAsync(metadataPath))?["version"]?
-        .GetValue<string>() ?? string.Empty;
+    var metadata = JsonNode.Parse(await File.ReadAllTextAsync(metadataPath));
+    version = metadata?["version"]?.GetValue<string>() ?? string.Empty;
+    if (platform == Platform.Android)
+    {
+        versionCode = metadata?["version_code"]?.GetValue<int>().ToString() ?? string.Empty;
+    }
 }
 else
 {
@@ -95,6 +100,7 @@ else
     if (platform == Platform.Android)
     {
         bundlePath = assetPath;
+        versionCode = await getAndroidVersionCodeAsync(bundlePath);
     }
     else
     {
@@ -109,19 +115,30 @@ if (string.IsNullOrWhiteSpace(version))
         $"The selected {platform} baseline does not contain a version.");
 }
 
+if (platform == Platform.Android && string.IsNullOrWhiteSpace(versionCode))
+{
+    throw new InvalidOperationException(
+        "The selected Android baseline does not contain a version code.");
+}
+
 var environmentPath = Environment.GetEnvironmentVariable("GITHUB_ENV");
 if (string.IsNullOrWhiteSpace(environmentPath))
 {
     throw new InvalidOperationException("GITHUB_ENV is required.");
 }
 
-await File.AppendAllLinesAsync(
-    environmentPath,
-    [
-        $"BUNDLE_BASE_PATH={bundlePath}",
-        $"BUNDLE_BASE_VERSION={version}",
-        $"BUNDLE_BASE_SOURCE={baseline.Kind.ToString().ToLowerInvariant()} ({baseline.Timestamp:O})",
-    ]);
+var environmentVariables = new List<string>
+{
+    $"BUNDLE_BASE_PATH={bundlePath}",
+    $"BUNDLE_BASE_VERSION={version}",
+    $"BUNDLE_BASE_SOURCE={baseline.Kind.ToString().ToLowerInvariant()} ({baseline.Timestamp:O})",
+};
+if (platform == Platform.Android)
+{
+    environmentVariables.Add($"BUNDLE_BASE_VERSION_CODE={versionCode}");
+}
+
+await File.AppendAllLinesAsync(environmentPath, environmentVariables);
 
 Console.WriteLine(
     $"Selected {baseline.Kind.ToString().ToLowerInvariant()} {platform} baseline " +
@@ -246,6 +263,55 @@ static string getSingleAndroidPackage(string destination)
     return packages.SingleOrDefault()
         ?? throw new InvalidOperationException(
             $"Expected one signed Android APK in the staging artifact, found {packages.Count()}.");
+}
+
+static async Task<string> getAndroidVersionCodeAsync(string packagePath)
+{
+    var androidHome = Environment.GetEnvironmentVariable("ANDROID_HOME");
+    if (string.IsNullOrWhiteSpace(androidHome))
+    {
+        throw new InvalidOperationException(
+            "ANDROID_HOME is required to inspect the Android release asset.");
+    }
+
+    var executableName = OperatingSystem.IsWindows() ? "aapt.exe" : "aapt";
+    var executable = Directory.EnumerateFiles(
+            Path.Combine(androidHome, "build-tools"),
+            executableName,
+            SearchOption.AllDirectories)
+        .OrderByDescending(path => Path.GetDirectoryName(path), StringComparer.OrdinalIgnoreCase)
+        .FirstOrDefault()
+        ?? throw new FileNotFoundException("Could not find aapt in ANDROID_HOME.");
+
+    var startInfo = new ProcessStartInfo(executable)
+    {
+        RedirectStandardError = true,
+        RedirectStandardOutput = true,
+        UseShellExecute = false,
+    };
+    startInfo.ArgumentList.Add("dump");
+    startInfo.ArgumentList.Add("badging");
+    startInfo.ArgumentList.Add(packagePath);
+
+    using var process = Process.Start(startInfo)
+        ?? throw new InvalidOperationException("Failed to start aapt.");
+    var outputTask = process.StandardOutput.ReadToEndAsync();
+    var errorTask = process.StandardError.ReadToEndAsync();
+    await process.WaitForExitAsync();
+    var output = await outputTask;
+    var error = await errorTask;
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException(
+            $"aapt failed with exit code {process.ExitCode}." +
+            (string.IsNullOrWhiteSpace(error) ? string.Empty : $"{Environment.NewLine}{error}"));
+    }
+
+    var match = Regex.Match(output, @"versionCode='(?<versionCode>\d+)'");
+    return match.Success
+        ? match.Groups["versionCode"].Value
+        : throw new InvalidOperationException(
+            $"Could not read the version code from '{packagePath}'.");
 }
 
 static async Task<string> runGitHubApiAsync(string endpoint)

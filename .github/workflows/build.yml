@@ -164,6 +164,7 @@ jobs:
                 '-p:AndroidPackageFormats=apk'
                 '-p:UseRuntimeAsync=true'
                 "-p:ApplicationDisplayVersion=$env:BUNDLE_BASE_VERSION"
+                "-p:ApplicationVersion=$env:BUNDLE_BASE_VERSION_CODE"
               )
             }
             'Web' {
@@ -192,7 +193,13 @@ jobs:
           }
 
           $currentBundlePath = switch ($env:BUNDLE_PLATFORM) {
-            'Android' { $artifactsPath }
+            'Android' {
+              $apks = @(Get-ChildItem $artifactsPath -Recurse -File -Filter '*-Signed.apk')
+              if ($apks.Count -ne 1) {
+                throw "Expected one signed Android APK, found $($apks.Count)."
+              }
+              $apks[0].FullName
+            }
             'Web' { Join-Path $publishPath 'wwwroot' }
             'Windows' { $publishPath }
           }
@@ -206,7 +213,7 @@ jobs:
         run: >
           dotnet run --file eng/check-bundle-size.cs --
           ${{ matrix.platform }}
-          $env:BASE_BUNDLE_PATH
+          $env:BUNDLE_BASE_PATH
           $env:CURRENT_BUNDLE_PATH
           $env:BUNDLE_SEARCH_PATTERN
 
