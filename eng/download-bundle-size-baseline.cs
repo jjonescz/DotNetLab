@@ -1,0 +1,316 @@
+#!/usr/bin/env dotnet
+
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+
+if (args.Length != 2 || string.IsNullOrWhiteSpace(args[0]) || string.IsNullOrWhiteSpace(args[1]))
+{
+    Console.Error.WriteLine(
+        "Usage: download-bundle-size-baseline.cs <Android|Web|Windows> <destination>");
+    return 1;
+}
+
+var repository = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY");
+if (string.IsNullOrWhiteSpace(repository))
+{
+    throw new InvalidOperationException("GITHUB_REPOSITORY is required.");
+}
+
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GH_TOKEN")))
+{
+    throw new InvalidOperationException("GH_TOKEN is required.");
+}
+
+var platform = args[0] switch
+{
+    var value when value.Equals("Android", StringComparison.OrdinalIgnoreCase) => Platform.Android,
+    var value when value.Equals("Web", StringComparison.OrdinalIgnoreCase) => Platform.Web,
+    var value when value.Equals("Windows", StringComparison.OrdinalIgnoreCase) => Platform.Windows,
+    _ => throw new ArgumentOutOfRangeException(nameof(args), args[0], "Unknown platform."),
+};
+var configuration = getConfiguration(platform);
+var destination = Path.GetFullPath(args[1]);
+Directory.CreateDirectory(destination);
+
+var staging = await findStagingBaselineAsync(repository, configuration);
+var release = await findReleaseBaselineAsync(repository, configuration);
+var candidates = new[] { staging, release }
+    .OfType<Baseline>()
+    .ToArray();
+if (candidates.Length == 0)
+{
+    throw new InvalidOperationException(
+        $"No staging artifact or release asset was found for {platform}.");
+}
+
+var baseline = candidates.MaxBy(candidate => candidate.Timestamp);
+
+var version = string.Empty;
+string bundlePath;
+if (baseline.Kind == BaselineKind.Staging)
+{
+    string metadataPath;
+    if (platform == Platform.Web)
+    {
+        bundlePath = Path.Combine(destination, "bundle");
+        await runGitHubAsync(
+            "run", "download", baseline.Id!,
+            "--repo", repository,
+            "--name", "web-staging",
+            "--dir", bundlePath);
+        var metadataDirectory = Path.Combine(destination, "metadata");
+        await runGitHubAsync(
+            "run", "download", baseline.Id!,
+            "--repo", repository,
+            "--name", "web-staging-metadata",
+            "--dir", metadataDirectory);
+        metadataPath = Path.Combine(metadataDirectory, "metadata.json");
+    }
+    else
+    {
+        await runGitHubAsync(
+            "run", "download", baseline.Id!,
+            "--repo", repository,
+            "--name", configuration.ArtifactNames[0],
+            "--dir", destination);
+        metadataPath = Path.Combine(destination, "staging", "metadata.json");
+        bundlePath = platform == Platform.Windows
+            ? Path.Combine(destination, "portable", "win-x64")
+            : getSingleAndroidPackage(destination);
+    }
+
+    version = JsonNode.Parse(await File.ReadAllTextAsync(metadataPath))?["version"]?
+        .GetValue<string>() ?? string.Empty;
+}
+else
+{
+    await runGitHubAsync(
+        "release", "download", baseline.Id!,
+        "--repo", repository,
+        "--pattern", configuration.ReleaseAsset,
+        "--dir", destination);
+    var assetPath = Path.Combine(destination, configuration.ReleaseAsset);
+    version = baseline.Id!.TrimStart('v');
+
+    if (platform == Platform.Android)
+    {
+        bundlePath = assetPath;
+    }
+    else
+    {
+        bundlePath = Path.Combine(destination, "extracted");
+        ZipFile.ExtractToDirectory(assetPath, bundlePath);
+    }
+}
+
+if (string.IsNullOrWhiteSpace(version))
+{
+    throw new InvalidOperationException(
+        $"The selected {platform} baseline does not contain a version.");
+}
+
+var environmentPath = Environment.GetEnvironmentVariable("GITHUB_ENV");
+if (string.IsNullOrWhiteSpace(environmentPath))
+{
+    throw new InvalidOperationException("GITHUB_ENV is required.");
+}
+
+await File.AppendAllLinesAsync(
+    environmentPath,
+    [
+        $"BUNDLE_BASE_PATH={bundlePath}",
+        $"BUNDLE_BASE_VERSION={version}",
+        $"BUNDLE_BASE_SOURCE={baseline.Kind.ToString().ToLowerInvariant()} ({baseline.Timestamp:O})",
+    ]);
+
+Console.WriteLine(
+    $"Selected {baseline.Kind.ToString().ToLowerInvariant()} {platform} baseline " +
+    $"from {baseline.Timestamp:O}.");
+Console.WriteLine($"Version: {version}");
+return 0;
+
+static PlatformConfiguration getConfiguration(Platform platform)
+{
+    return platform switch
+    {
+        Platform.Android => new(
+            "pack-android.yml",
+            ["android-staging"],
+            "DotNetLab-android-arm64.apk"),
+        Platform.Web => new(
+            "publish-web.yml",
+            ["web-staging", "web-staging-metadata"],
+            "DotNetLab-web.zip"),
+        Platform.Windows => new(
+            "pack-desktop.yml",
+            ["windows-staging"],
+            "DotNetLab-windows-x64.zip"),
+        _ => throw new ArgumentOutOfRangeException(nameof(platform)),
+    };
+}
+
+static async Task<Baseline?> findStagingBaselineAsync(
+    string repository,
+    PlatformConfiguration configuration)
+{
+    var runs = JsonNode.Parse(await runGitHubApiAsync(
+        $"repos/{repository}/actions/workflows/{configuration.Workflow}/runs" +
+        "?status=completed&per_page=100"))?["workflow_runs"]?.AsArray();
+    if (runs is null)
+    {
+        return null;
+    }
+
+    var candidates = new List<Baseline>();
+    foreach (var run in runs)
+    {
+        if (run is null ||
+            run["conclusion"]?.GetValue<string>() != "success" ||
+            run["event"]?.GetValue<string>() == "pull_request")
+        {
+            continue;
+        }
+
+        var runId = run["id"]!.GetValue<long>().ToString();
+        var artifacts = JsonNode.Parse(await runGitHubApiAsync(
+            $"repos/{repository}/actions/runs/{runId}/artifacts?per_page=100"))?["artifacts"]?
+            .AsArray();
+        if (artifacts is null)
+        {
+            continue;
+        }
+
+        var availableNames = artifacts
+            .Where(artifact => artifact?["expired"]?.GetValue<bool>() != true)
+            .Select(artifact => artifact?["name"]?.GetValue<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        if (configuration.ArtifactNames.All(availableNames.Contains))
+        {
+            candidates.Add(new Baseline(
+                BaselineKind.Staging,
+                run["updated_at"]!.GetValue<DateTimeOffset>(),
+                runId));
+        }
+    }
+
+    return candidates.MaxBy(candidate => candidate.Timestamp);
+}
+
+static async Task<Baseline?> findReleaseBaselineAsync(
+    string repository,
+    PlatformConfiguration configuration)
+{
+    var releases = JsonNode.Parse(await runGitHubApiAsync(
+        $"repos/{repository}/releases?per_page=100"))?.AsArray();
+    if (releases is null)
+    {
+        return null;
+    }
+
+    var candidates = new List<Baseline>();
+    foreach (var release in releases)
+    {
+        if (release?["draft"]?.GetValue<bool>() == true)
+        {
+            continue;
+        }
+
+        var asset = release?["assets"]?.AsArray()
+            .FirstOrDefault(candidate =>
+                string.Equals(
+                    candidate?["name"]?.GetValue<string>(),
+                    configuration.ReleaseAsset,
+                    StringComparison.Ordinal));
+        if (asset is not null)
+        {
+            candidates.Add(new Baseline(
+                BaselineKind.Release,
+                asset["updated_at"]!.GetValue<DateTimeOffset>(),
+                release!["tag_name"]!.GetValue<string>()));
+        }
+    }
+
+    return candidates.MaxBy(candidate => candidate.Timestamp);
+}
+
+static string getSingleAndroidPackage(string destination)
+{
+    var packages = Directory.EnumerateFiles(
+        destination,
+        "*-Signed.apk",
+        SearchOption.AllDirectories);
+    return packages.SingleOrDefault()
+        ?? throw new InvalidOperationException(
+            $"Expected one signed Android APK in the staging artifact, found {packages.Count()}.");
+}
+
+static async Task<string> runGitHubApiAsync(string endpoint)
+{
+    return await executeGitHubAsync(true, "api", endpoint);
+}
+
+static Task<string> runGitHubAsync(params string[] arguments)
+{
+    return executeGitHubAsync(false, arguments);
+}
+
+static async Task<string> executeGitHubAsync(bool captureOutput, params string[] arguments)
+{
+    var startInfo = new ProcessStartInfo("gh")
+    {
+        RedirectStandardError = true,
+        RedirectStandardOutput = captureOutput,
+        UseShellExecute = false,
+    };
+    foreach (var argument in arguments)
+    {
+        startInfo.ArgumentList.Add(argument);
+    }
+
+    using var process = Process.Start(startInfo)
+        ?? throw new InvalidOperationException("Failed to start the GitHub CLI.");
+    var outputTask = captureOutput ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
+    var errorTask = process.StandardError.ReadToEndAsync();
+    await process.WaitForExitAsync();
+    var output = await outputTask;
+    var error = await errorTask;
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException(
+            $"GitHub CLI command failed (exit code {process.ExitCode}): gh {formatArguments(arguments)}" +
+            (string.IsNullOrWhiteSpace(error) ? string.Empty : $"{Environment.NewLine}{error}"));
+    }
+
+    return output;
+}
+
+static string formatArguments(IEnumerable<string> arguments)
+{
+    return string.Join(
+        " ",
+        arguments.Select(argument =>
+            argument.Any(char.IsWhiteSpace) ? $"\"{argument}\"" : argument));
+}
+
+enum Platform
+{
+    Android,
+    Web,
+    Windows,
+}
+
+enum BaselineKind
+{
+    Staging,
+    Release,
+}
+
+readonly record struct PlatformConfiguration(
+    string Workflow,
+    string[] ArtifactNames,
+    string ReleaseAsset);
+
+readonly record struct Baseline(
+    BaselineKind Kind,
+    DateTimeOffset Timestamp,
+    string Id);
