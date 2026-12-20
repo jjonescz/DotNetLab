@@ -257,7 +257,17 @@ internal sealed class LanguageServicesClient(
 
         var loadedInput = pendingLoadedInput;
         InvalidateCaches();
-        await worker.OnDidChangeWorkspaceAsync(models, refresh, inputLoadId);
+
+        try
+        {
+            await worker.OnDidChangeWorkspaceAsync(models, refresh, inputLoadId);
+        }
+        catch (Exception ex)
+        {
+            // Avoid crashing the whole front-end when language services are crashing (can happen if mismatched compiler version is loaded
+            // in which case we still want to allow users to use the compiler even though language services are busted).
+            logger.LogError(ex, "Updating language services workspace failed");
+        }
 
         if (loadedInput is not null && ReferenceEquals(loadedInput, pendingLoadedInput) &&
             loadedInput.InputLoadId == inputLoadId)
@@ -296,7 +306,18 @@ internal sealed class LanguageServicesClient(
         }
 
         InvalidateCaches();
-        await worker.OnDidChangeModelContentAsync(modelUri, args);
+
+        try
+        {
+            await worker.OnDidChangeModelContentAsync(modelUri, args);
+        }
+        catch (Exception ex)
+        {
+            // Avoid crashing the whole front-end when language services are crashing (can happen if mismatched compiler version is loaded
+            // in which case we still want to allow users to use the compiler even though language services are busted).
+            logger.LogError(ex, "Updating language services model failed");
+        }
+
         _ = UpdateDiagnosticsAsync(activeModelUri);
     }
 
