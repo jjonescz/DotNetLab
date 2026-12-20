@@ -19,10 +19,10 @@
     <!-- When updating BlazorMonaco, check that VIM mode works. See https://github.com/jjonescz/DotNetLab/pull/57. -->
     <PackageVersion Include="BlazorMonaco" Version="3.5.0" />
     <PackageVersion Include="Humanizer.Core" Version="3.0.10" />
-    <PackageVersion Include="ICSharpCode.Decompiler" Version="11.2.0.10050" />
+    <PackageVersion Include="ICSharpCode.Decompiler" Version="11.3.0.10298" />
     <PackageVersion Include="Iced" Version="1.22.0" />
     <PackageVersion Include="Knapcode.MiniZip" Version="0.21.1" />
-    <PackageVersion Include="MetadataReferenceService.BlazorWasm" Version="0.0.1" />
+    <PackageVersion Include="MetadataReferenceService.BlazorWasm" Version="0.0.2" />
     <PackageVersion Include="Microsoft.AspNetCore.App.Ref" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Gateway" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="$(AspNetCoreVersion)" />
@@ -43,7 +43,7 @@
     <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <PackageVersion Include="Microsoft.Net.Compilers.Razor.Toolset" Version="$(RazorVersion)" />
     <PackageVersion Include="Microsoft.Net.Compilers.Toolset" Version="$(RoslynVersion)" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Microsoft.NETCore.App.Ref" Version="$(NetCoreVersion)" />
     <PackageVersion Include="Microsoft.TeamFoundationServer.Client" Version="20.256.2" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
@@ -52,10 +52,10 @@
     <PackageVersion Include="Photino.Blazor" Version="4.0.13" />
     <PackageVersion Include="Photino.Native" Version="4.0.24" />
     <PackageVersion Include="PolyType" Version="1.4.1" />
-    <PackageVersion Include="protobuf-net" Version="3.4.40" />
+    <PackageVersion Include="protobuf-net" Version="3.4.51" />
     <PackageVersion Include="protobuf-net.BuildTools" Version="3.3.8" />
     <PackageVersion Include="Roslyn.Diagnostics.Analyzers" Version="$(RoslynVersion)" />
-    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="System.IO.Hashing" Version="$(NetCoreVersion)" />
     <PackageVersion Include="Verify.MSTest" Version="32.0.1" />
   </ItemGroup>
