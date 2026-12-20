@@ -170,6 +170,7 @@ static async Task<Baseline?> findStagingBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
+    Baseline? newest = null;
     for (var page = 1; ; page++)
     {
         var runs = JsonNode.Parse(await runGitHubApiAsync(
@@ -204,16 +205,20 @@ static async Task<Baseline?> findStagingBaselineAsync(
                 .ToHashSet(StringComparer.Ordinal);
             if (configuration.ArtifactNames.All(availableNames.Contains))
             {
-                return new Baseline(
+                var candidate = new Baseline(
                     BaselineKind.Staging,
                     run["updated_at"]!.GetValue<DateTimeOffset>(),
                     runId);
+                if (newest is null || candidate.Timestamp > newest.Value.Timestamp)
+                {
+                    newest = candidate;
+                }
             }
         }
 
         if (runs.Count < 100)
         {
-            return null;
+            return newest;
         }
     }
 }
@@ -222,6 +227,7 @@ static async Task<Baseline?> findReleaseBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
+    Baseline? newest = null;
     for (var page = 1; ; page++)
     {
         var releases = JsonNode.Parse(await runGitHubApiAsync(
@@ -246,16 +252,20 @@ static async Task<Baseline?> findReleaseBaselineAsync(
                         StringComparison.Ordinal));
             if (asset is not null)
             {
-                return new Baseline(
+                var candidate = new Baseline(
                     BaselineKind.Release,
                     asset["updated_at"]!.GetValue<DateTimeOffset>(),
                     release!["tag_name"]!.GetValue<string>());
+                if (newest is null || candidate.Timestamp > newest.Value.Timestamp)
+                {
+                    newest = candidate;
+                }
             }
         }
 
         if (releases.Count < 100)
         {
-            return null;
+            return newest;
         }
     }
 }
