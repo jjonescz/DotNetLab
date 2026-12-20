@@ -38,6 +38,14 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" PrivateAssets="all" />
+    <PackageDownload Include="runtime.linux-musl-arm64.Microsoft.NETCore.ILDAsm" Version="[$(NetCoreVersion)]" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <IlDasmNativeDir>$(NuGetPackageRoot)\runtime.linux-musl-arm64.microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\linux-musl-arm64\native\</IlDasmNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(IlDasmNativeDir)ildasm" CopyToOutputDirectory="IfDifferent" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -51,5 +59,10 @@
 
   <Import Project="..\..\eng\AppEntryPoint.targets" />
   <Import Project="..\..\eng\CompressedWasmPublish.targets" />
+
+  <PropertyGroup>
+    <NpmWorkspace>dnlab-wasm</NpmWorkspace>
+  </PropertyGroup>
+  <Import Project="..\..\eng\NpmBuild.targets" />
 
 </Project>

@@ -51,14 +51,6 @@ instance.setModuleImports('worker-imports.js', {
 
 instance.setModuleImports('worker-interop.js', interop);
 
-const getLib = async () => await import('./js/bundle/jslib.js');
-
-instance.setModuleImports('worker-wasm.js', {
-    addFile: async (...args) => (await getLib()).addFile(...args),
-    removeAddedFiles: async (...args) => (await getLib()).removeAddedFiles(...args),
-    runCommand: async (...args) => (await getLib()).runCommand(...args),
-});
-
 await instance.runMainAndExit('DotNetLab.WorkerWebAssembly.wasm');
 
 /**

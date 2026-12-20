@@ -1,5 +1,5 @@
 import { createKernel, ExecResult, type KernelInstance } from 'unkernel/web';
-import type { IMemoryView } from '../../../WebAssembly/wwwroot/dotnet';
+import type { IMemoryView } from '../../wwwroot/dotnet';
 
 let vmPromise: Promise<KernelInstance> | undefined;
 const stagedFiles = new Map<string, Promise<string>>();
@@ -102,7 +102,7 @@ function ensureFile(file: string, options: StageFileOptions = {}): Promise<strin
 type StageFileOptions = Readonly<Partial<{ exactUncompressedByteLength: number }>>;
 
 async function stageFile(file: string, options: StageFileOptions = {}): Promise<string> {
-    const url = new URL(encodeURIComponent(file), self.location.href);
+    const url = new URL(/* @vite-ignore */ `../../${encodeURIComponent(file)}`, import.meta.url);
     const [vm, response] = await Promise.all([
         getOrCreateVm(),
         fetch(url),

@@ -13,6 +13,13 @@ const [, libsTarGzPath] = await Promise.all([
         configFile: false,
         root,
         base: "./",
+        plugins: [{
+            name: "worker-safe-bundle",
+            configResolved(config) {
+                // Avoid Vite using DOM APIs since this bundle can run in a worker context.
+                config.isWorker = true;
+            },
+        }],
         build: {
             outDir,
             emptyOutDir: true,
