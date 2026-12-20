@@ -222,6 +222,7 @@ public sealed record CompiledAssembly(
     public const string DiagnosticsOutputType = "errors";
     public static readonly string DiagnosticsOutputLabel = "Error List";
     public static readonly string CSharpLanguageId = "csharp";
+    public static readonly string VisualBasicLanguageId = "vb";
     public static readonly string DiagnosticsLanguageId = "diagnostics";
     public static readonly string OutputLanguageId = "output";
 

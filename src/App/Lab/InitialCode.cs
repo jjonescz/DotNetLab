@@ -22,6 +22,25 @@ internal sealed record InitialCode
 
         """.ReplaceLineEndings());
 
+    public static readonly InitialCode VisualBasic = new("Program.vb", """
+        Imports Microsoft.VisualBasic
+        Imports System
+        Imports System.Collections.Generic
+        Imports System.Collections.Immutable
+        Imports System.Diagnostics
+        Imports System.Diagnostics.CodeAnalysis
+        Imports System.Linq
+        Imports System.Threading
+        Imports System.Threading.Tasks
+
+        Module Program
+            Sub Main()
+                Console.WriteLine("Hello.")
+            End Sub
+        End Module
+
+        """.ReplaceLineEndings());
+
     public static readonly InitialCode Razor = new("TestComponent.razor", """
         <div>@Param</div>
         @if (Param == 0)

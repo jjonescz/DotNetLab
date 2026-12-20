@@ -327,6 +327,249 @@ public sealed class ExecutorTests
             """.ReplaceLineEndings("\n"), expectedStdout), runText);
     }
 
+    [TestMethod]
+    public async Task VisualBasicCompilation_ReportsVisualBasicDiagnostics()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Input.vb",
+                    Text = """
+                        Public Module Program
+                            Public Sub Main()
+                                System.Console.WriteLine(missingValue)
+                            End Sub
+                        End Module
+                        """,
+                },
+            ])));
+
+        Assert.AreEqual(1, compiled.NumErrors);
+        Assert.AreEqual("BC30451", Assert.ContainsSingle(compiled.Diagnostics).Id);
+        var diagnostics = compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text;
+        Assert.IsNotNull(diagnostics);
+        Assert.Contains("error BC30451:", diagnostics);
+        Assert.Contains("missingValue", diagnostics);
+
+        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        Assert.IsNotNull(run);
+        Assert.Contains("Cannot execute due to compilation errors:", run);
+        Assert.Contains("BC30451", run);
+    }
+
+    [TestMethod]
+    public async Task VisualBasicCompilation_ExposesTreeIlAndCSharpDecompilation()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Input.vb",
+                    Text = """
+                        Public Module Program
+                            Public Sub Main()
+                                System.Console.Write("VB output")
+                            End Sub
+                        End Module
+                        """,
+                },
+            ])));
+
+        Assert.AreEqual(0, compiled.NumErrors);
+        Assert.AreEqual(string.Empty, compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+
+        var tree = (await compiled.GetRequiredOutput("Input.vb", "tree").LoadAsync()).Text;
+        Assert.IsNotNull(tree);
+        Assert.Contains("ModuleBlockSyntax", tree);
+        Assert.Contains("Main", tree);
+
+        var il = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        Assert.IsNotNull(il);
+        Assert.Contains("Main", il);
+        Assert.Contains("VB output", il);
+
+        var decompiled = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        Assert.IsNotNull(decompiled);
+        Assert.Contains("Main", decompiled);
+        Assert.Contains("VB output", decompiled);
+    }
+
+    [TestMethod]
+    public async Task VisualBasicSubMain_RunsAndCapturesStandardOutput()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Input.vb",
+                    Text = """
+                        Public Module Program
+                            Public Sub Main()
+                                System.Console.Write("Hello from VB")
+                            End Sub
+                        End Module
+                        """,
+                },
+            ])));
+
+        Assert.AreEqual(string.Empty, compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        Assert.AreEqual("""
+            Exit code: 0
+            Stdout:
+            Hello from VB
+            Stderr:
+
+            """.ReplaceLineEndings("\n"), run);
+    }
+
+    [TestMethod]
+    public async Task MixedCSharpAndVisualBasicInputs_AreRejectedExplicitly()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new() { FileName = "Input.cs", Text = "public class C { }" },
+                new()
+                {
+                    FileName = "Input.vb",
+                    Text = """
+                        Public Module Program
+                            Public Sub Main()
+                            End Sub
+                        End Module
+                        """,
+                },
+            ])));
+
+        var failureOutput = compiled.GetRequiredGlobalOutput("fail");
+        Assert.AreEqual("fail", failureOutput.Type);
+        var failure = failureOutput.Text;
+        Assert.IsNotNull(failure);
+        Assert.Contains("C#", failure);
+        Assert.IsTrue(
+            failure.Contains("VB", StringComparison.OrdinalIgnoreCase) ||
+            failure.Contains(".vb", StringComparison.OrdinalIgnoreCase) ||
+            failure.Contains("Visual Basic", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    public async Task VisualBasicCompilation_RejectsCSharpConfiguration()
+    {
+        using var httpMessageHandler = new MockHttpMessageHandler(TestContext);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Input.vb",
+                    Text = """
+                        Public Module Program
+                            Public Sub Main()
+                            End Sub
+                        End Module
+                        """,
+                },
+            ]))
+            {
+                Configuration = "Config.CSharpCompilationOptions(options => options);",
+            });
+
+        var failure = compiled.GetRequiredGlobalOutput("fail").Text;
+        Assert.IsNotNull(failure);
+        Assert.Contains("C# configuration files are not supported", failure);
+    }
+
+    [TestMethod]
+    public async Task VisualBasicTemplate_IsAvailableFromTemplateMenu()
+    {
+        var state = WellKnownSlugs.ShorthandToState["vb"];
+        var input = Assert.ContainsSingle(state.Inputs);
+
+        Assert.AreEqual("Program.vb", input.FileName);
+        Assert.Contains("Console.WriteLine", input.Text);
+        Assert.AreEqual("cs", state.SelectedOutputType);
+
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>().CompileAsync(new(new(
+        [
+            input with
+            {
+                Text = input.Text.Replace(
+                    """Console.WriteLine("Hello.")""",
+                    """Console.WriteLine(UCase("hello"))""",
+                    StringComparison.Ordinal),
+            },
+        ])));
+
+        Assert.AreEqual(0, compiled.NumErrors);
+        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        Assert.IsNotNull(run);
+        Assert.AreEqual("""
+            Exit code: 0
+            Stdout:
+            HELLO
+
+            Stderr:
+
+            """.ReplaceLineEndings("\n"), run.ReplaceLineEndings("\n"));
+    }
+
+    [TestMethod]
+    public async Task CSharpCompilation_RemainsUnchanged()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Input.cs",
+                    Text = """
+                        using System;
+                        public class Program
+                        {
+                            public static void Main() => Console.Write("C# unchanged");
+                        }
+                        """,
+                },
+            ])));
+
+        Assert.AreEqual(0, compiled.NumErrors);
+        Assert.AreEqual(string.Empty, compiled.GetRequiredGlobalOutput(CompiledAssembly.DiagnosticsOutputType).Text);
+
+        var tree = (await compiled.GetRequiredOutput("Input.cs", "tree").LoadAsync()).Text;
+        Assert.IsNotNull(tree);
+        Assert.Contains("CompilationUnitSyntax", tree);
+
+        var il = (await compiled.GetRequiredGlobalOutput("il").LoadAsync()).Text;
+        Assert.IsNotNull(il);
+        Assert.Contains("Main", il);
+        Assert.Contains("C# unchanged", il);
+
+        var decompiled = (await compiled.GetRequiredGlobalOutput("cs").LoadAsync()).Text;
+        Assert.IsNotNull(decompiled);
+        Assert.Contains("C# unchanged", decompiled);
+
+        var run = (await compiled.GetRequiredGlobalOutput("run").LoadAsync()).Text;
+        Assert.AreEqual("""
+            Exit code: 0
+            Stdout:
+            C# unchanged
+            Stderr:
+
+            """.ReplaceLineEndings("\n"), run);
+    }
+
     /// <summary>
     /// Simulate a scenario that can happen in the app: the user's code is executing
     /// while the app's code logs some messages (e.g., IDE is logging info about semantic colorization which is happening in parallel).

@@ -1777,6 +1777,11 @@
             return CompiledAssembly.CSharpLanguageId;
         }
 
+        if (extension.IsVisualBasicFileName())
+        {
+            return CompiledAssembly.VisualBasicLanguageId;
+        }
+
         return null;
     }
 

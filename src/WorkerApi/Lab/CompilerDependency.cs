@@ -111,7 +111,7 @@ public sealed record CompilerInfo(
         PackageFolder: "tasks/netcore/bincore",
         BuildDefinitionId: 95, // roslyn-CI
         ArtifactNameFormat: "Transport_Artifacts_Windows_{0}",
-        AssemblyNames: ["Microsoft.CodeAnalysis.CSharp", "Microsoft.CodeAnalysis"],
+        AssemblyNames: ["Microsoft.CodeAnalysis.CSharp", "Microsoft.CodeAnalysis.VisualBasic", "Microsoft.CodeAnalysis"],
         // We don't want to use Roslyn assemblies from Analyzer unit tests for example, because they reference an old Roslyn.
         RehydratePathContains: "Microsoft.CodeAnalysis.CSharp");
 

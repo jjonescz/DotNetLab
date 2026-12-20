@@ -18,6 +18,10 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
+using VisualBasicCompilation = Microsoft.CodeAnalysis.VisualBasic.VisualBasicCompilation;
+using VisualBasicCompilationOptions = Microsoft.CodeAnalysis.VisualBasic.VisualBasicCompilationOptions;
+using VisualBasicParseOptions = Microsoft.CodeAnalysis.VisualBasic.VisualBasicParseOptions;
+using VisualBasicSyntaxTree = Microsoft.CodeAnalysis.VisualBasic.VisualBasicSyntaxTree;
 
 namespace DotNetLab;
 
@@ -146,17 +150,28 @@ public sealed class Compiler(
             Assemblies = RefAssemblies.All,
         };
         AnalyzerReference? analyzerReference = null;
+        ImmutableDictionary<string, PathOrData>? compilerAssemblies = null;
         bool runAnalyzers = false;
         var razorLanguageVersion = RazorUtil.DefaultLanguageVersion;
 
         Config.Instance.Reset();
+
+        if (compilationInput.Inputs.Value.Any(static input => input.FileName.IsVisualBasicFileName()))
+        {
+            if (getVisualBasicUnsupportedInputError() is { } error)
+            {
+                peFile = null;
+                return getResult(CompiledAssembly.Fail(error), additionalSyntaxTrees: []);
+            }
+
+            return await createResultAsync(prepareVisualBasic());
+        }
 
         // Process `#:` directives first, so the C# Configuration code can perform more fine-grained option manipulation on top of that.
         var directiveDiagnosticInputs = await processDirectivesAsync();
 
         // If we have a configuration, compile and execute it.
         ImmutableArray<Diagnostic> configDiagnostics;
-        ImmutableDictionary<string, PathOrData>? compilerAssemblies = null;
         if (compilationInput.Configuration is { } configuration)
         {
             (bool configExecutionSuccess, configDiagnostics) = await executeConfigurationAsync(configuration);
@@ -304,228 +319,107 @@ public sealed class Compiler(
                 optionsProvider)).GetAllDiagnosticsAsync();
         }
 
-        // This is needed to avoid some blocking `Task.Run(...).Result` calls in Roslyn code paths when emitting PDBs
-        // which would require monitor waiting which is unsupported in browser wasm.
-        await Task.Yield();
+        var razorFiles = nonCSharpSources.Select(input =>
+        {
+            var filePath = getFilePath(input);
+            Result<RazorCodeDocument?> codeDocument = new(() => getRazorCodeDocument(filePath, designTime: compilationInput.RazorStrategy == RazorStrategy.DesignTime));
 
-        peFile = getPeFile(finalCompilation, emitOptions, out var emitDiagnostics);
-
-        var nonConfigDiagnostics = processDirectiveDiagnostics()
-            // Do not reintroduce compiler diagnostics that were removed by suppressors.
-            .Concat(emitDiagnostics.Except(compilerDiagnostics))
-            .Concat(additionalDiagnostics)
-            .Concat(analyzerLoadDiagnostics)
-            .Concat(compilerAndAnalyzerDiagnostics);
-        IEnumerable<Diagnostic> allDiagnostics = configDiagnostics
-            .Concat(nonConfigDiagnostics);
-        IEnumerable<Diagnostic> filteredDiagnostics = allDiagnostics.Where(filterDiagnostic);
-
-        string diagnosticsText = filteredDiagnostics.GetDiagnosticsText(
-            excludeSingleFileName: compilationInput.Preferences.ExcludeSingleFileNameInDiagnostics,
-            roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat);
-        int numWarnings = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Warning);
-        int numErrors = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Error);
-
-        var configDiagnosticData = configDiagnostics
-            .Select(toDiagnosticData)
-            .Distinct()
-            .Order();
-        var nonConfigDiagnosticData = nonConfigDiagnostics
-            .Select(toDiagnosticData)
-            .Distinct()
-            .Order();
-        ImmutableArray<DiagnosticData> diagnosticData = configDiagnosticData
-            .Concat(nonConfigDiagnosticData)
-            .ToImmutableArray();
-
-        var result = new CompiledAssembly(
-            BaseDirectory: directory,
-            Files: cSharpSources.Select((cSharpSource) =>
+            if (codeDocument.TryGetValue(out var c) && c is null)
             {
-                var syntaxTree = cSharpSource.SyntaxTree;
-                var compiledFile = new CompiledFile([
-                    new()
-                    {
-                        Type = "tree",
-                        Label = "Tree",
-                        Language = CompiledAssembly.OutputLanguageId,
-                        LazyTextAndMetadata = () =>
-                        {
-                            var model = finalCompilation.GetSemanticModel(syntaxTree);
-                            var formatted = treeFormatter.Format(model, syntaxTree.GetRoot(), TreeFormatter.Options.Default with
-                            {
-                                ShowSymbols = compilationInput.Preferences.ShowSymbolKinds,
-                                ExcludeOperations = !compilationInput.Preferences.ShowOperations,
-                                ExcludeBoundNodes = !compilationInput.Preferences.ShowBoundNodes,
-                            });
-                            return new((
-                                formatted.Text,
-                                new CompiledFileOutputMetadata
-                                {
-                                    SemanticTokens = formatted.SemanticTokens,
-                                    InputToOutput = formatted.SourceToTree,
-                                    OutputToInput = formatted.TreeToSource,
-                                    OutputToOutput = formatted.TreeToTree,
-                                }));
-                        },
-                    },
-                ]);
-                return KeyValuePair.Create(cSharpSource.Input.FileName, compiledFile);
-            }).Concat(nonCSharpSources.Select((input) =>
-            {
-                var filePath = getFilePath(input);
-                Result<RazorCodeDocument?> codeDocument = new(() => getRazorCodeDocument(filePath, designTime: compilationInput.RazorStrategy == RazorStrategy.DesignTime));
+                return KeyValuePair.Create(input.FileName, new CompiledFile([]));
+            }
 
-                if (codeDocument.TryGetValue(out var c) && c is null)
-                {
-                    return KeyValuePair.Create(input.FileName, new CompiledFile([]));
-                }
+            string razorDiagnostics = codeDocument.Map(c => c?.GetRequiredCSharpDocumentSafe(declarationDocument: false).GetDiagnostics().JoinToString(Environment.NewLine) ?? "").Serialize();
 
-                string razorDiagnostics = codeDocument.Map(c => c?.GetRequiredCSharpDocumentSafe(declarationDocument: false).GetDiagnostics().JoinToString(Environment.NewLine) ?? "").Serialize();
-
-                var compiledFile = new CompiledFile([
-                    new()
-                    {
-                        Type = "syntax",
-                        Label = "Syntax",
-                        EagerText = codeDocument.Map(d => d?.GetSyntaxTreeSafe().Serialize() ?? "").Serialize(),
-                    },
-                    new()
-                    {
-                        Type = "ir",
-                        Label = "IR",
-                        Language = CompiledAssembly.CSharpLanguageId,
-                        EagerText = codeDocument.Map(d => d?.GetDocumentIntermediateNodeSafe().Serialize() ?? "").Serialize(),
-                    },
-                    .. string.IsNullOrEmpty(razorDiagnostics)
-                        ? default(ReadOnlySpan<CompiledFileOutput>)
-                        : [
-                            new()
-                            {
-                                Type = "razorErrors",
-                                Label = "Razor Error List",
-                                EagerText = razorDiagnostics,
-                            },
-                        ],
-                    new()
-                    {
-                        Type = "gcs",
-                        Label = "C#",
-                        Language = CompiledAssembly.CSharpLanguageId,
-                        EagerText = codeDocument.Map(d => d?.GetCSharpDocumentSafe(declarationDocument: compilationInput.Preferences.ShowDeclarationDocument)?.GetGeneratedCode() ?? "").Serialize(),
-                    },
-                    new()
-                    {
-                        Type = "html",
-                        Label = "HTML",
-                        Language = "html",
-                        LazyText = () =>
-                        {
-                            var document = codeDocument.Unwrap()?.GetDocumentIntermediateNodeSafe()
-                                ?? throw new InvalidOperationException("No IR available.");
-
-                            if (document.DocumentKind.StartsWith("mvc"))
-                            {
-                                throw new InvalidOperationException("Rendering Razor Pages (.cshtml) to HTML is currently not supported. Try Razor Components (.razor) instead.");
-                            }
-
-                            if (document.FindPrimaryNamespace() is not { } primaryNamespace)
-                            {
-                                throw new InvalidOperationException("Cannot find primary namespace.");
-                            }
-
-                            if (document.FindPrimaryClass() is not { } primaryClass)
-                            {
-                                throw new InvalidOperationException("Cannot find primary class.");
-                            }
-
-                            var ns = primaryNamespace.GetNameSafe();
-                            var cls = primaryClass.GetNameSafe();
-
-                            if (string.IsNullOrEmpty(cls))
-                            {
-                                throw new InvalidOperationException("Primary class name is empty.");
-                            }
-
-                            var componentTypeName = string.IsNullOrEmpty(ns) ? cls : $"{ns}.{cls}";
-
-                            ValueTask<string> result = tryGetEmitStreams(finalCompilation, emitOptions.WithoutPdb(), out var emitStreams, out var error)
-                                ? new(Executor.RenderComponentToHtmlAsync(emitStreams.Value.PeStream, componentTypeName))
-                                : new(error);
-                            return result;
-                        },
-                    },
-                ]);
-
-                return KeyValuePair.Create(input.FileName, compiledFile);
-            })).ToImmutableSortedDictionary(static p => p.Key, static p => p.Value),
-            NumWarnings: numWarnings,
-            NumErrors: numErrors,
-            Diagnostics: diagnosticData,
-            GlobalOutputs:
-            [
+            var compiledFile = new CompiledFile([
                 new()
                 {
-                    Type = "il",
-                    Label = "IL",
+                    Type = "syntax",
+                    Label = "Syntax",
+                    EagerText = codeDocument.Map(d => d?.GetSyntaxTreeSafe().Serialize() ?? "").Serialize(),
+                },
+                new()
+                {
+                    Type = "ir",
+                    Label = "IR",
                     Language = CompiledAssembly.CSharpLanguageId,
-                    LazyText = () =>
-                    {
-                        return new(getIl(peFile));
-                    },
+                    EagerText = codeDocument.Map(d => d?.GetDocumentIntermediateNodeSafe().Serialize() ?? "").Serialize(),
                 },
+                .. string.IsNullOrEmpty(razorDiagnostics)
+                    ? default(ReadOnlySpan<CompiledFileOutput>)
+                    : [
+                        new()
+                        {
+                            Type = "razorErrors",
+                            Label = "Razor Error List",
+                            EagerText = razorDiagnostics,
+                        },
+                    ],
                 new()
                 {
-                    Type = "seq",
-                    Label = "Sequence points",
-                    LazyText = () =>
-                    {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getSequencePoints(peFile));
-#pragma warning restore CA2025
-                    },
-                },
-                new()
-                {
-                    Type = "cs",
+                    Type = "gcs",
                     Label = "C#",
                     Language = CompiledAssembly.CSharpLanguageId,
+                    EagerText = codeDocument.Map(d => d?.GetCSharpDocumentSafe(declarationDocument: compilationInput.Preferences.ShowDeclarationDocument)?.GetGeneratedCode() ?? "").Serialize(),
+                },
+                new()
+                {
+                    Type = "html",
+                    Label = "HTML",
+                    Language = "html",
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getCSharpAsync(peFile));
-#pragma warning restore CA2025
-                    },
-                },
-                getAsmOutput(),
-                getXmlDocsOutput(),
-                new()
-                {
-                    Type = "run",
-                    Label = "Run",
-                    LazyText = async () =>
-                    {
-                        string output = tryGetEmitStreams(getExecutableCompilation(), emitOptions.WithoutPdb(), out var emitStreams, out var error)
-                            ? await Executor.ExecuteAsync(emitStreams.Value.PeStream, references.Assemblies, FormatScriptReturnValue)
-                            : error;
-                        return output;
-                    },
-                },
-                new()
-                {
-                    Type = CompiledAssembly.DiagnosticsOutputType,
-                    Label = CompiledAssembly.DiagnosticsOutputLabel,
-                    Language = compilationInput.Preferences.RoslynTestDiagnosticFormat
-                        ? CompiledAssembly.CSharpLanguageId
-                        : CompiledAssembly.DiagnosticsLanguageId,
-                    EagerText = diagnosticsText,
-                },
-            ])
-        {
-            ConfigDiagnosticCount = configDiagnostics.Length,
-        };
+                        var document = codeDocument.Unwrap()?.GetDocumentIntermediateNodeSafe()
+                            ?? throw new InvalidOperationException("No IR available.");
 
-        return getResult(result, additionalSyntaxTrees);
+                        if (document.DocumentKind.StartsWith("mvc"))
+                        {
+                            throw new InvalidOperationException("Rendering Razor Pages (.cshtml) to HTML is currently not supported. Try Razor Components (.razor) instead.");
+                        }
+
+                        if (document.FindPrimaryNamespace() is not { } primaryNamespace)
+                        {
+                            throw new InvalidOperationException("Cannot find primary namespace.");
+                        }
+
+                        if (document.FindPrimaryClass() is not { } primaryClass)
+                        {
+                            throw new InvalidOperationException("Cannot find primary class.");
+                        }
+
+                        var ns = primaryNamespace.GetNameSafe();
+                        var cls = primaryClass.GetNameSafe();
+
+                        if (string.IsNullOrEmpty(cls))
+                        {
+                            throw new InvalidOperationException("Primary class name is empty.");
+                        }
+
+                        var componentTypeName = string.IsNullOrEmpty(ns) ? cls : $"{ns}.{cls}";
+
+                        ValueTask<string> result = tryGetEmitStreams(finalCompilation, emitOptions.WithoutPdb(), out var emitStreams, out var error)
+                            ? new(Executor.RenderComponentToHtmlAsync(emitStreams.Value.PeStream, componentTypeName))
+                            : new(error);
+                        return result;
+                    },
+                },
+            ]);
+
+            return KeyValuePair.Create(input.FileName, compiledFile);
+        });
+
+        return await createResultAsync(new()
+        {
+            Compilation = finalCompilation,
+            LanguageId = CompiledAssembly.CSharpLanguageId,
+            Sources = cSharpSources.SelectAsArray(static s => (s.Input, (SyntaxTree)s.SyntaxTree)),
+            AdditionalFiles = razorFiles,
+            ConfigDiagnostics = configDiagnostics,
+            DiagnosticsBeforeEmit = processDirectiveDiagnostics(),
+            CompilerDiagnosticsReportedByAnalyzers = compilerDiagnostics,
+            DiagnosticsAfterEmit = [.. additionalDiagnostics, .. analyzerLoadDiagnostics, .. compilerAndAnalyzerDiagnostics],
+            AdditionalSyntaxTrees = additionalSyntaxTrees,
+        });
 
         LiveCompilationResult getResult(CompiledAssembly result, ImmutableArray<CSharpSyntaxTree> additionalSyntaxTrees)
         {
@@ -536,6 +430,7 @@ public sealed class Compiler(
                 peFile?.Dispose();
             };
 
+#pragma warning disable CA2000 // Ownership of the result is transferred to the caller.
             return new LiveCompilationResult(dispose)
             {
                 CompiledAssembly = result,
@@ -546,6 +441,189 @@ public sealed class Compiler(
                 ReferenceAssemblies = Config.Instance.HasReferences ? references.Metadata : null,
                 AnalyzerReference = analyzerReference,
                 RunAnalyzers = runAnalyzers,
+            };
+#pragma warning restore CA2000
+        }
+
+        async ValueTask<LiveCompilationResult> createResultAsync(PreparedCompilation prepared)
+        {
+            var compilation = prepared.Compilation;
+
+            // This is needed to avoid some blocking `Task.Run(...).Result` calls in Roslyn code paths when emitting PDBs
+            // which would require monitor waiting which is unsupported in browser wasm.
+            await Task.Yield();
+
+            peFile = getPeFile(compilation, emitOptions, out var emitDiagnostics);
+
+            var nonConfigDiagnostics = prepared.DiagnosticsBeforeEmit
+                // Do not reintroduce compiler diagnostics that were removed by suppressors.
+                .Concat(emitDiagnostics.Except(prepared.CompilerDiagnosticsReportedByAnalyzers))
+                .Concat(prepared.DiagnosticsAfterEmit);
+            IEnumerable<Diagnostic> allDiagnostics = prepared.ConfigDiagnostics
+                .Concat(nonConfigDiagnostics);
+            IEnumerable<Diagnostic> filteredDiagnostics = allDiagnostics.Where(filterDiagnostic);
+
+            string diagnosticsText = filteredDiagnostics.GetDiagnosticsText(
+                excludeSingleFileName: compilationInput.Preferences.ExcludeSingleFileNameInDiagnostics,
+                roslynTestFormat: compilationInput.Preferences.RoslynTestDiagnosticFormat);
+            int numWarnings = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Warning);
+            int numErrors = filteredDiagnostics.Count(static d => d.Severity == DiagnosticSeverity.Error);
+
+            var configDiagnosticData = prepared.ConfigDiagnostics
+                .Select(toDiagnosticData)
+                .Distinct()
+                .Order();
+            var nonConfigDiagnosticData = nonConfigDiagnostics
+                .Select(toDiagnosticData)
+                .Distinct()
+                .Order();
+            ImmutableArray<DiagnosticData> diagnosticData = configDiagnosticData
+                .Concat(nonConfigDiagnosticData)
+                .ToImmutableArray();
+
+            var runOutput = new CompiledFileOutput
+            {
+                Type = "run",
+                Label = "Run",
+                LazyText = async () =>
+                {
+                    string output = tryGetEmitStreams(getExecutableCompilation(compilation), emitOptions.WithoutPdb(), out var emitStreams, out var error)
+                        ? await Executor.ExecuteAsync(emitStreams.Value.PeStream, references.Assemblies, FormatScriptReturnValue)
+                        : error;
+                    return output;
+                },
+            };
+            var diagnosticsOutput = new CompiledFileOutput
+            {
+                Type = CompiledAssembly.DiagnosticsOutputType,
+                Label = CompiledAssembly.DiagnosticsOutputLabel,
+                Language = compilationInput.Preferences.RoslynTestDiagnosticFormat
+                    ? prepared.LanguageId
+                    : CompiledAssembly.DiagnosticsLanguageId,
+                EagerText = diagnosticsText,
+            };
+
+            var result = new CompiledAssembly(
+                BaseDirectory: directory,
+                Files: prepared.Sources.Select(source =>
+                {
+                    var syntaxTree = source.SyntaxTree;
+                    var compiledFile = new CompiledFile([
+                        new()
+                        {
+                            Type = "tree",
+                            Label = "Tree",
+                            Language = CompiledAssembly.OutputLanguageId,
+                            LazyTextAndMetadata = () =>
+                            {
+                                var model = compilation.GetSemanticModel(syntaxTree);
+                                var formatted = treeFormatter.Format(model, syntaxTree.GetRoot(), TreeFormatter.Options.Default with
+                                {
+                                    ShowSymbols = compilationInput.Preferences.ShowSymbolKinds,
+                                    ExcludeOperations = !compilationInput.Preferences.ShowOperations,
+                                    ExcludeBoundNodes = !compilationInput.Preferences.ShowBoundNodes,
+                                });
+                                return new((
+                                    formatted.Text,
+                                    new CompiledFileOutputMetadata
+                                    {
+                                        SemanticTokens = formatted.SemanticTokens,
+                                        InputToOutput = formatted.SourceToTree,
+                                        OutputToInput = formatted.TreeToSource,
+                                        OutputToOutput = formatted.TreeToTree,
+                                    }));
+                            },
+                        },
+                    ]);
+                    return KeyValuePair.Create(source.Input.FileName, compiledFile);
+                }).Concat(prepared.AdditionalFiles).ToImmutableSortedDictionary(static p => p.Key, static p => p.Value),
+                NumWarnings: numWarnings,
+                NumErrors: numErrors,
+                Diagnostics: diagnosticData,
+                GlobalOutputs:
+                [
+                    new()
+                    {
+                        Type = "il",
+                        Label = "IL",
+                        Language = CompiledAssembly.CSharpLanguageId,
+                        LazyText = () =>
+                        {
+                            return new(getIl(peFile));
+                        },
+                    },
+                    new()
+                    {
+                        Type = "seq",
+                        Label = "Sequence points",
+                        LazyText = () =>
+                        {
+#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
+                            return new(getSequencePoints(peFile));
+#pragma warning restore CA2025
+                        },
+                    },
+                    new()
+                    {
+                        Type = "cs",
+                        Label = "C#",
+                        Language = CompiledAssembly.CSharpLanguageId,
+                        LazyText = () =>
+                        {
+#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
+                            return new(getCSharpAsync(peFile));
+#pragma warning restore CA2025
+                        },
+                    },
+                    getAsmOutput(compilation),
+                    .. compilation is CSharpCompilation
+                        ? new[] { getXmlDocsOutput(compilation), runOutput, diagnosticsOutput }
+                        : [diagnosticsOutput, runOutput],
+                ])
+            {
+                ConfigDiagnosticCount = prepared.ConfigDiagnostics.Length,
+            };
+
+            return getResult(result, prepared.AdditionalSyntaxTrees);
+        }
+
+        string? getVisualBasicUnsupportedInputError()
+        {
+            if (compilationInput.Inputs.Value.Any(static input =>
+                input.FileName.IsCSharpFileName() || input.FileName.IsRazorFileName()))
+            {
+                return "Combining Visual Basic with C#, scripts, or Razor files is not supported yet.";
+            }
+
+            if (compilationInput.Configuration is not null)
+            {
+                return "C# configuration files are not supported for Visual Basic compilations yet.";
+            }
+
+            return null;
+        }
+
+        PreparedCompilation prepareVisualBasic()
+        {
+            var sources = compilationInput.Inputs.Value
+                .Where(static input => input.FileName.IsVisualBasicFileName())
+                .SelectAsArray(input => (
+                    Input: input,
+                    SyntaxTree: (SyntaxTree)VisualBasicSyntaxTree.ParseText(
+                        input.Text,
+                        VisualBasicParseOptions.Default,
+                        path: getFilePath(input),
+                        encoding: Encoding.UTF8)));
+
+            return new()
+            {
+                Compilation = VisualBasicCompilation.Create(
+                    projectName,
+                    sources.Select(static source => source.SyntaxTree),
+                    references.Metadata,
+                    new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary)),
+                LanguageId = CompiledAssembly.VisualBasicLanguageId,
+                Sources = sources,
             };
         }
 
@@ -856,15 +934,15 @@ public sealed class Compiler(
             return null;
         }
 
-        CSharpCompilation getExecutableCompilation()
+        static Compilation getExecutableCompilation(Compilation compilation)
         {
-            return finalCompilation.Options.OutputKind == OutputKind.ConsoleApplication
-                ? finalCompilation
-                : finalCompilation.WithOptions(finalCompilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
+            return compilation.Options.OutputKind == OutputKind.ConsoleApplication
+                ? compilation
+                : compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
         }
 
         static (MemoryStream PeStream, MemoryStream? PdbStream)? getEmitStreams(
-            CSharpCompilation compilation,
+            Compilation compilation,
             ExtendedEmitOptions emitOptions,
             out ImmutableArray<Diagnostic> diagnostics)
         {
@@ -920,7 +998,10 @@ public sealed class Compiler(
                     Except(ReferenceEquals(emissionCompilation, compilation)
                         ? originalDiagnostics
                         : emissionCompilation.GetDiagnostics())
-                    .Select(options.FilterDiagnosticInternal).OfType<Diagnostic>(),
+                    .Select(diagnostic => compilation is CSharpCompilation cSharpCompilation
+                        ? cSharpCompilation.Options.FilterDiagnosticInternal(diagnostic)
+                        : diagnostic)
+                    .OfType<Diagnostic>(),
             ];
 
             if (!emitResult.Success)
@@ -934,7 +1015,7 @@ public sealed class Compiler(
         }
 
         static bool tryGetEmitStreams(
-            CSharpCompilation compilation,
+            Compilation compilation,
             ExtendedEmitOptions emitOptions,
             [NotNullWhen(returnValue: true)] out (MemoryStream PeStream, MemoryStream? PdbStream)? emitStreams,
             [NotNullWhen(returnValue: false)] out string? error)
@@ -952,7 +1033,7 @@ public sealed class Compiler(
         }
 
         static PeFileWithPdbStream? getPeFile(
-            CSharpCompilation compilation,
+            Compilation compilation,
             ExtendedEmitOptions emitOptions,
             out ImmutableArray<Diagnostic> diagnostics)
         {
@@ -1101,7 +1182,7 @@ public sealed class Compiler(
             return new DecompilerAssemblyResolver(loggerFactory.CreateLogger<DecompilerAssemblyResolver>(), references.Assemblies);
         }
 
-        CompiledFileOutput getAsmOutput()
+        CompiledFileOutput getAsmOutput(Compilation compilation)
         {
             var disassembler = services.GetService<IJitAsmDisassembler>();
 
@@ -1123,7 +1204,7 @@ public sealed class Compiler(
                 Language = "x86",
                 LazyText = () =>
                 {
-                    string output = tryGetEmitStreams(finalCompilation, emitOptions.WithoutPdb(), out var emitStreams, out var error)
+                    string output = tryGetEmitStreams(compilation, emitOptions.WithoutPdb(), out var emitStreams, out var error)
                         ? disassembler.Disassemble(emitStreams.Value.PeStream, references.Assemblies)
                         : error;
                     return new(output);
@@ -1131,7 +1212,7 @@ public sealed class Compiler(
             };
         }
 
-        CompiledFileOutput getXmlDocsOutput()
+        static CompiledFileOutput getXmlDocsOutput(Compilation compilation)
         {
             return new()
             {
@@ -1141,7 +1222,7 @@ public sealed class Compiler(
                 LazyText = () =>
                 {
                     using var stream = new MemoryStream();
-                    finalCompilation.GenerateDocumentationCommentsInternal(
+                    compilation.GenerateDocumentationCommentsInternal(
                         stream,
                         outputNameOverride: null,
                         diagnostics: out _,
@@ -1273,6 +1354,22 @@ public sealed class Compiler(
                 // warning CS1701: Assuming assembly reference 'System.Runtime, Version=9.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a' used by 'Microsoft.CodeAnalysis.CSharp' matches identity 'System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a' of 'System.Runtime', you may need to supply runtime policy
                 KeyValuePair.Create("CS1701", ReportDiagnostic.Suppress),
             ]);
+    }
+
+    private sealed class PreparedCompilation
+    {
+        public required Compilation Compilation { get; init; }
+        public required string LanguageId { get; init; }
+        public required ImmutableArray<(InputCode Input, SyntaxTree SyntaxTree)> Sources { get; init; }
+
+        public IEnumerable<KeyValuePair<string, CompiledFile>> AdditionalFiles { get; init; } = [];
+        public ImmutableArray<Diagnostic> ConfigDiagnostics { get; init; } = [];
+        public ImmutableArray<Diagnostic> DiagnosticsBeforeEmit { get; init; } = [];
+
+        // Exclude these from emission diagnostics so suppressors remain effective.
+        public ImmutableArray<Diagnostic> CompilerDiagnosticsReportedByAnalyzers { get; init; } = [];
+        public ImmutableArray<Diagnostic> DiagnosticsAfterEmit { get; init; } = [];
+        public ImmutableArray<CSharpSyntaxTree> AdditionalSyntaxTrees { get; init; } = [];
     }
 
     private sealed class EmissionSyntaxTreeOptionsProvider(SyntaxTreeOptionsProvider inner) : SyntaxTreeOptionsProvider

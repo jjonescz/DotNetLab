@@ -14,6 +14,7 @@ static class WellKnownSlugs
         IEnumerable<(string Shorthand, string Title, SavedState State)> entries =
         [
             ("csharp", "C#", SavedState.CSharp),
+            ("vb", "Visual Basic", SavedState.VisualBasic),
             ("razor", "Razor", SavedState.Razor),
             ("cshtml", "CSHTML", SavedState.Cshtml),
         ];
@@ -264,6 +265,12 @@ internal sealed record SavedState
     public static SavedState CSharp { get; } = defaults with
     {
         Inputs = [InitialCode.CSharp.ToInputCode()],
+        SelectedOutputType = "cs",
+    };
+
+    public static SavedState VisualBasic { get; } = defaults with
+    {
+        Inputs = [InitialCode.VisualBasic.ToInputCode()],
         SelectedOutputType = "cs",
     };
 

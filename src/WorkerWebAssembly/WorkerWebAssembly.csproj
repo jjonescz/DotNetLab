@@ -11,4 +11,8 @@
     <ProjectReference Include="..\Worker\Worker.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Microsoft.VisualBasic.Core" />
+  </ItemGroup>
+
 </Project>

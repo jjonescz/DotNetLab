@@ -25,7 +25,7 @@ public sealed class TreeFormatter
 
     public Result Format(SemanticModel model, object? obj, Options options)
     {
-        var compilation = (CSharpCompilation)model.Compilation;
+        var compilation = model.Compilation;
         var writer = new Writer();
         var seenObjects = new Dictionary<object, TextSpan>(ObjectEqualityComparer.Instance);
 
@@ -140,7 +140,9 @@ public sealed class TreeFormatter
                 seenObjects.Add(obj, headlineSpan);
             }
 
-            var modelForBoundRoot = options.ExcludeBoundNodes ? null : model.GetMemberSemanticModel(obj as SyntaxNode);
+            var modelForBoundRoot = options.ExcludeBoundNodes || compilation is not CSharpCompilation
+                ? null
+                : model.GetMemberSemanticModel(obj as SyntaxNode);
 
             if (modelForBoundRoot is not null)
             {
@@ -190,7 +192,7 @@ public sealed class TreeFormatter
                 .. PropertyLike.Create(options, RoslynAccessors.TryGetSourceInternalSymbolGetMembers(obj), nameof(INamespaceOrTypeSymbol.GetMembers), static f => f()),
 
                 // .GetInterceptableLocation()
-                .. PropertyLike.Create(options, obj as InvocationExpressionSyntax, nameof(Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetInterceptableLocation), (node) => model.GetInterceptableLocation(node)),
+                .. PropertyLike.Create(options, compilation is CSharpCompilation ? obj as InvocationExpressionSyntax : null, nameof(Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetInterceptableLocation), (node) => model.GetInterceptableLocation(node)),
 
                 // .UnderlyingSymbol
                 .. PropertyLike.CreateIfNotNull(options, !options.ShowSymbols.HasFlag(SymbolDisplayKinds.Internal) ? null : type.GetProperty("UnderlyingSymbol", BindingFlags.Instance | BindingFlags.NonPublic)),

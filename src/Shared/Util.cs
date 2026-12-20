@@ -432,6 +432,9 @@ public static partial class Util
             fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsVisualBasicFileName(this string fileName) =>
+        fileName.EndsWith(".vb", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsRazorFileName(this string fileName)
     {
         return fileName.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) ||
