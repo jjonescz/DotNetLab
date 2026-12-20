@@ -194,7 +194,8 @@ jobs:
 
           $currentBundlePath = switch ($env:BUNDLE_PLATFORM) {
             'Android' {
-              $apks = @(Get-ChildItem $artifactsPath -Recurse -File -Filter '*-Signed.apk')
+              $publishDirectory = Join-Path $artifactsPath 'publish/Android/release_android-arm64'
+              $apks = @(Get-ChildItem $publishDirectory -File -Filter '*-Signed.apk')
               if ($apks.Count -ne 1) {
                 throw "Expected one signed Android APK, found $($apks.Count)."
               }
@@ -203,19 +204,16 @@ jobs:
             'Web' { Join-Path $publishPath 'wwwroot' }
             'Windows' { $publishPath }
           }
-          $pattern = if ($env:BUNDLE_PLATFORM -eq 'Android') { '*.apk' } else { '*' }
 
           "CURRENT_BUNDLE_PATH=$currentBundlePath" >> $env:GITHUB_ENV
-          "BUNDLE_SEARCH_PATTERN=$pattern" >> $env:GITHUB_ENV
 
       - name: Compare bundle sizes
         shell: pwsh
         run: >
           dotnet run --file eng/check-bundle-size.cs --
-          ${{ matrix.platform }}
-          $env:BUNDLE_BASE_PATH
-          $env:CURRENT_BUNDLE_PATH
-          $env:BUNDLE_SEARCH_PATTERN
+          '${{ matrix.platform }}'
+          "$env:BUNDLE_BASE_PATH"
+          "$env:CURRENT_BUNDLE_PATH"
 
   # Verify it's possible to run tests in WSL (e.g., from Visual Studio),
   # since some tests (e.g., TemplateCacheTests) are only enabled on Linux.
