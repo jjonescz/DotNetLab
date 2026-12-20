@@ -227,7 +227,7 @@ file sealed class DesktopWorkerConfigurer : IWorkerConfigurer
     {
         services.AddScoped<IFileSystem, DesktopFileSystem>();
         services.AddScoped<IJitAsmDisassembler, JitAsmDisassembler>();
-        services.AddScoped<ICommandExecutor, CommandExecutor>();
+        services.AddScoped<ICommandExecutor, DefaultCommandExecutor>();
         services.Configure<CompilerProxyOptions>(static options =>
         {
             options.AssembliesAreAlwaysInDllFormat = true;
@@ -252,54 +252,5 @@ file sealed class DesktopCompilerOutputPlugin : ICompilerOutputPlugin
         }
 
         return result.Text;
-    }
-}
-
-file sealed class CommandExecutor : ICommandExecutor
-{
-    public ICommandExecution Begin()
-    {
-        var workDirDisposable = Directory.CreateDisposableTempSubdirectory(prefix: "dnlab-exec-", out var workDir);
-        return new CommandExecution(workDirDisposable, workDir);
-    }
-}
-
-file sealed class CommandExecution(
-    IDisposable workDirDisposable,
-    DirectoryInfo workDir)
-    : ICommandExecution
-{
-    public async ValueTask DisposeAsync() { workDirDisposable.Dispose(); }
-
-    public async Task<string> AddFileAsync<T>(
-        string fileName,
-        T arg,
-        Func<T, ArraySegment<byte>> bytes,
-        Func<T, Stream> stream)
-    {
-        var fullPath = Path.Join(workDir.FullName, fileName);
-
-        using (var fileStream = File.OpenWrite(fullPath))
-        {
-            await stream(arg).CopyToAsync(fileStream);
-        }
-
-        return fullPath;
-    }
-
-    public async Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
-    {
-        var result = await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fileName, arguments ?? [])
-        {
-            WorkingDirectory = workDir.FullName,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        });
-        return new CommandResult
-        {
-            ExitCode = result.ExitStatus.ExitCode,
-            StandardOutput = result.StandardOutput,
-            StandardError = result.StandardError,
-        };
     }
 }

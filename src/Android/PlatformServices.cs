@@ -124,6 +124,7 @@ internal sealed class AndroidWorkerConfigurer : IWorkerConfigurer
     public void ConfigureWorkerServices(ServiceCollection services)
     {
         services.AddScoped<IJitAsmDisassembler, JitAsmDisassembler>();
+        services.AddScoped<ICommandExecutor, DefaultCommandExecutor>();
         services.Configure<CompilerProxyOptions>(static options =>
         {
             options.AssembliesAreAlwaysInDllFormat = true;
