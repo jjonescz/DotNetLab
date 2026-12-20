@@ -170,88 +170,94 @@ static async Task<Baseline?> findStagingBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
-    var runs = JsonNode.Parse(await runGitHubApiAsync(
-        $"repos/{repository}/actions/workflows/{configuration.Workflow}/runs" +
-        "?status=completed&per_page=100"))?["workflow_runs"]?.AsArray();
-    if (runs is null)
+    for (var page = 1; ; page++)
     {
-        return null;
+        var runs = JsonNode.Parse(await runGitHubApiAsync(
+            $"repos/{repository}/actions/workflows/{configuration.Workflow}/runs" +
+            $"?status=completed&per_page=100&page={page}"))?["workflow_runs"]?.AsArray();
+        if (runs is null)
+        {
+            return null;
+        }
+
+        foreach (var run in runs)
+        {
+            if (run is null ||
+                run["conclusion"]?.GetValue<string>() != "success" ||
+                run["event"]?.GetValue<string>() == "pull_request")
+            {
+                continue;
+            }
+
+            var runId = run["id"]!.GetValue<long>().ToString();
+            var artifacts = JsonNode.Parse(await runGitHubApiAsync(
+                $"repos/{repository}/actions/runs/{runId}/artifacts?per_page=100"))?["artifacts"]?
+                .AsArray();
+            if (artifacts is null)
+            {
+                continue;
+            }
+
+            var availableNames = artifacts
+                .Where(artifact => artifact?["expired"]?.GetValue<bool>() != true)
+                .Select(artifact => artifact?["name"]?.GetValue<string>())
+                .ToHashSet(StringComparer.Ordinal);
+            if (configuration.ArtifactNames.All(availableNames.Contains))
+            {
+                return new Baseline(
+                    BaselineKind.Staging,
+                    run["updated_at"]!.GetValue<DateTimeOffset>(),
+                    runId);
+            }
+        }
+
+        if (runs.Count < 100)
+        {
+            return null;
+        }
     }
-
-    var candidates = new List<Baseline>();
-    foreach (var run in runs)
-    {
-        if (run is null ||
-            run["conclusion"]?.GetValue<string>() != "success" ||
-            run["event"]?.GetValue<string>() == "pull_request")
-        {
-            continue;
-        }
-
-        var runId = run["id"]!.GetValue<long>().ToString();
-        var artifacts = JsonNode.Parse(await runGitHubApiAsync(
-            $"repos/{repository}/actions/runs/{runId}/artifacts?per_page=100"))?["artifacts"]?
-            .AsArray();
-        if (artifacts is null)
-        {
-            continue;
-        }
-
-        var availableNames = artifacts
-            .Where(artifact => artifact?["expired"]?.GetValue<bool>() != true)
-            .Select(artifact => artifact?["name"]?.GetValue<string>())
-            .ToHashSet(StringComparer.Ordinal);
-        if (configuration.ArtifactNames.All(availableNames.Contains))
-        {
-            candidates.Add(new Baseline(
-                BaselineKind.Staging,
-                run["updated_at"]!.GetValue<DateTimeOffset>(),
-                runId));
-        }
-    }
-
-    return candidates.Count == 0
-        ? null
-        : candidates.MaxBy(candidate => candidate.Timestamp);
 }
 
 static async Task<Baseline?> findReleaseBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
-    var releases = JsonNode.Parse(await runGitHubApiAsync(
-        $"repos/{repository}/releases?per_page=100"))?.AsArray();
-    if (releases is null)
+    for (var page = 1; ; page++)
     {
-        return null;
-    }
-
-    var candidates = new List<Baseline>();
-    foreach (var release in releases)
-    {
-        if (release?["draft"]?.GetValue<bool>() == true)
+        var releases = JsonNode.Parse(await runGitHubApiAsync(
+            $"repos/{repository}/releases?per_page=100&page={page}"))?.AsArray();
+        if (releases is null)
         {
-            continue;
+            return null;
         }
 
-        var asset = release?["assets"]?.AsArray()
-            .FirstOrDefault(candidate =>
-                string.Equals(
-                    candidate?["name"]?.GetValue<string>(),
-                    configuration.ReleaseAsset,
-                    StringComparison.Ordinal));
-        if (asset is not null)
+        foreach (var release in releases)
         {
-            candidates.Add(new Baseline(
-                BaselineKind.Release,
-                asset["updated_at"]!.GetValue<DateTimeOffset>(),
-                release!["tag_name"]!.GetValue<string>()));
+            if (release?["draft"]?.GetValue<bool>() == true)
+            {
+                continue;
+            }
+
+            var asset = release?["assets"]?.AsArray()
+                .FirstOrDefault(candidate =>
+                    string.Equals(
+                        candidate?["name"]?.GetValue<string>(),
+                        configuration.ReleaseAsset,
+                        StringComparison.Ordinal));
+            if (asset is not null)
+            {
+                return new Baseline(
+                    BaselineKind.Release,
+                    asset["updated_at"]!.GetValue<DateTimeOffset>(),
+                    release!["tag_name"]!.GetValue<string>());
+            }
+        }
+
+        if (releases.Count < 100)
+        {
+            return null;
         }
     }
-
-    return candidates.Count == 0
-        ? null
-        : candidates.MaxBy(candidate => candidate.Timestamp);
 }
 
 static string getSingleAndroidPackage(string destination)
