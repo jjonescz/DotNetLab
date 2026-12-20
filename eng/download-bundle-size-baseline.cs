@@ -170,57 +170,81 @@ static async Task<Baseline?> findStagingBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
-    Baseline? newest = null;
-    for (var page = 1; ; page++)
+    var artifactNamesByRunId = new Dictionary<string, HashSet<string>>();
+    foreach (var artifactName in configuration.ArtifactNames)
     {
-        var runs = JsonNode.Parse(await runGitHubApiAsync(
-            $"repos/{repository}/actions/workflows/{configuration.Workflow}/runs" +
-            $"?status=completed&per_page=100&page={page}"))?["workflow_runs"]?.AsArray();
-        if (runs is null)
+        for (var page = 1; ; page++)
         {
-            return null;
-        }
-
-        foreach (var run in runs)
-        {
-            if (run is null ||
-                run["conclusion"]?.GetValue<string>() != "success" ||
-                run["event"]?.GetValue<string>() == "pull_request")
-            {
-                continue;
-            }
-
-            var runId = run["id"]!.GetValue<long>().ToString();
             var artifacts = JsonNode.Parse(await runGitHubApiAsync(
-                $"repos/{repository}/actions/runs/{runId}/artifacts?per_page=100"))?["artifacts"]?
+                $"repos/{repository}/actions/artifacts" +
+                $"?name={Uri.EscapeDataString(artifactName)}&per_page=100&page={page}"))?["artifacts"]?
                 .AsArray();
             if (artifacts is null)
             {
-                continue;
+                return null;
             }
 
-            var availableNames = artifacts
-                .Where(artifact => artifact?["expired"]?.GetValue<bool>() != true)
-                .Select(artifact => artifact?["name"]?.GetValue<string>())
-                .ToHashSet(StringComparer.Ordinal);
-            if (configuration.ArtifactNames.All(availableNames.Contains))
+            foreach (var artifact in artifacts)
             {
-                var candidate = new Baseline(
-                    BaselineKind.Staging,
-                    run["updated_at"]!.GetValue<DateTimeOffset>(),
-                    runId);
-                if (newest is null || candidate.Timestamp > newest.Value.Timestamp)
+                if (artifact?["expired"]?.GetValue<bool>() == true)
                 {
-                    newest = candidate;
+                    continue;
                 }
-            }
-        }
 
-        if (runs.Count < 100)
-        {
-            return newest;
+                var runId = artifact?["workflow_run"]?["id"]?.GetValue<long>().ToString();
+                if (string.IsNullOrWhiteSpace(runId))
+                {
+                    continue;
+                }
+
+                if (!artifactNamesByRunId.TryGetValue(runId, out var artifactNames))
+                {
+                    artifactNames = new HashSet<string>(StringComparer.Ordinal);
+                    artifactNamesByRunId.Add(runId, artifactNames);
+                }
+
+                artifactNames.Add(artifactName);
+            }
+
+            if (artifacts.Count < 100)
+            {
+                break;
+            }
         }
     }
+
+    Baseline? newest = null;
+    foreach (var (runId, artifactNames) in artifactNamesByRunId)
+    {
+        if (!configuration.ArtifactNames.All(artifactNames.Contains))
+        {
+            continue;
+        }
+
+        var run = JsonNode.Parse(await runGitHubApiAsync(
+            $"repos/{repository}/actions/runs/{runId}"));
+        if (run is null ||
+            run["conclusion"]?.GetValue<string>() != "success" ||
+            run["event"]?.GetValue<string>() == "pull_request" ||
+            !string.Equals(
+                run["path"]?.GetValue<string>(),
+                $".github/workflows/{configuration.Workflow}",
+                StringComparison.Ordinal))
+        {
+            continue;
+        }
+
+        var candidate = new Baseline(
+            BaselineKind.Staging,
+            run["updated_at"]!.GetValue<DateTimeOffset>(),
+            runId);
+        if (newest is null || candidate.Timestamp > newest.Value.Timestamp)
+        {
+            newest = candidate;
+        }
+    }
+
+    return newest;
 }
 
 static async Task<Baseline?> findReleaseBaselineAsync(
