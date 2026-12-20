@@ -74,5 +74,31 @@
                 "kind": "build"
             }
         },
+        {
+            "label": "android: watch",
+            "type": "process",
+            "command": "dotnet",
+            "args": [
+                "watch",
+                "--project",
+                "src/Android",
+                "--artifacts-path",
+                "artifacts/watch-android",
+                "/p:RunAnalyzers=false",
+                "/p:DotNetLabWatchBuild=true",
+                // SDK 11.0.101 can fail hashing duplicate asset candidates while Watch loads projects.
+                "/p:StaticWebAssetsCacheDefineStaticWebAssetsEnabled=false"
+            ],
+            "options": {
+                "env": {
+                    "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1"
+                }
+            },
+            "isBackground": true,
+            "problemMatcher": "$msCompile",
+            "group": {
+                "kind": "build"
+            }
+        },
     ]
 }
