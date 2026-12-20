@@ -21,7 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="..\..\eng\BuildTools\snapshots\*" LinkBase="snapshots" />
+    <AdditionalFiles
+      Include="..\..\eng\BuildTools\snapshots\*"
+      LinkBase="snapshots"
+      DotNetLabTemplateSnapshot="true" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="DotNetLabTemplateSnapshot" />
   </ItemGroup>
 
   <ItemGroup>

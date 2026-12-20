@@ -7,7 +7,16 @@
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package-lock.json" />
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\App\Npm\package.json" />
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\WebAssembly\Npm\package.json" />
+  </ItemGroup>
 
+  <!--
+    Hot Reload ignores changes to npm inputs, so pass them to RestartOnChangeGenerator,
+    which turns such changes into a rude edit, making dotnet-watch rebuild (including the npm bundle) and restart.
+  -->
+  <ItemGroup Condition="'$(DotNetLabWatchBuild)' == 'true'">
+    <AdditionalFiles Include="@(NpmInput->'%(FullPath)')" DotNetLabRestartOnChange="true" />
+    <AdditionalFiles Include="@(NpmWorkspaceInput->'%(FullPath)')" Exclude="@(NpmInput->'%(FullPath)')" DotNetLabRestartOnChange="true" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="DotNetLabRestartOnChange" />
   </ItemGroup>
 
   <Target Name="NpmInstall"
