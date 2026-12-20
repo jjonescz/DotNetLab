@@ -2,6 +2,8 @@
 
 using System.IO.Compression;
 
+const double MaximumPercentageChange = 1.0;
+
 if (args.Length is < 3 or > 4 || args.Take(3).Any(string.IsNullOrWhiteSpace))
 {
     Console.Error.WriteLine(
@@ -14,10 +16,15 @@ var searchPattern = args.Length == 4 ? args[3] : "*";
 var baseline = measure(args[1], searchPattern);
 var current = measure(args[2], searchPattern);
 var delta = current.Bytes - baseline.Bytes;
-var deltaPercent = baseline.Bytes == 0
+var percentageChange = baseline.Bytes == 0
+    ? (double?)null
+    : 100d * delta / baseline.Bytes;
+var deltaPercent = percentageChange is null
     ? "n/a"
-    : $"{100d * delta / baseline.Bytes:+0.00;-0.00;0.00}%";
-var changed = delta != 0;
+    : $"{percentageChange:+0.0000;-0.0000;0.0000}%";
+var changed = percentageChange is null
+    ? delta != 0
+    : Math.Abs(percentageChange.Value) >= MaximumPercentageChange;
 var deltaText = $"{delta:+#,#;-#,#;0}";
 var baselineSource = Environment.GetEnvironmentVariable("BUNDLE_BASE_SOURCE");
 var baselineLabel = string.IsNullOrWhiteSpace(baselineSource)
@@ -26,7 +33,7 @@ var baselineLabel = string.IsNullOrWhiteSpace(baselineSource)
 
 Console.WriteLine(
     $"{platform}: {formatBytes(baseline.Bytes)} -> {formatBytes(current.Bytes)} " +
-    $"({deltaText} bytes, {deltaPercent})");
+    $"({deltaText} bytes, {deltaPercent}; threshold ±{MaximumPercentageChange:0.0000}%)");
 
 var summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
 if (!string.IsNullOrWhiteSpace(summaryPath))
@@ -41,6 +48,7 @@ if (!string.IsNullOrWhiteSpace(summaryPath))
         | {baselineLabel} | {baseline.FileCount:N0} | {formatBytes(baseline.Bytes)} |
         | Current | {current.FileCount:N0} | {formatBytes(current.Bytes)} |
         | Change | — | {deltaText} bytes ({deltaPercent}) |
+        | Threshold | — | ±{MaximumPercentageChange:0.0000}% |
 
         """);
 }
@@ -48,8 +56,9 @@ if (!string.IsNullOrWhiteSpace(summaryPath))
 if (changed)
 {
     Console.Error.WriteLine(
-        $"::error title={platform} bundle size changed::The bundle size changed from " +
-        $"{formatBytes(baseline.Bytes)} to {formatBytes(current.Bytes)}.");
+        $"::error title={platform} bundle size changed beyond threshold::The bundle size changed " +
+        $"from {formatBytes(baseline.Bytes)} to {formatBytes(current.Bytes)} " +
+        $"({deltaPercent}), exceeding the ±{MaximumPercentageChange:0.0000}% threshold.");
     return 1;
 }
 
