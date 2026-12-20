@@ -663,6 +663,7 @@ internal abstract class FileLevelDirective(FileLevelDirective.ParseInfo info)
                         "strict",
                         "type-parameter-inference-from-constraints",
                         "updated-memory-safety-rules",
+                        "use-global-cache",
                         "UseLegacyStrongNameProvider",
                     ])),
                 Create(
