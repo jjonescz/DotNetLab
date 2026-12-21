@@ -2,7 +2,10 @@ namespace DotNetLab;
 
 public sealed class IlDasmDisassembler(ICommandExecutor commandExecutor)
 {
-    public async Task<string> DisassembleAsync(MemoryStream peStream, bool fullIl)
+    public async Task<string> DisassembleAsync(
+        MemoryStream peStream,
+        bool fullIl,
+        IlDasmCustomAttributeMode customAttributeMode)
     {
         const string ildasmExecutable = "ildasm";
 
@@ -14,7 +17,19 @@ public sealed class IlDasmDisassembler(ICommandExecutor commandExecutor)
             bytes: s => s.TryGetBuffer(out var buffer) ? buffer : s.ToArray(),
             stream: s => { s.Position = 0; return s; });
 
-        IEnumerable<string> arguments = ["-utf8", inputFilePath];
+        List<string> arguments = ["-utf8"];
+        arguments.AddRange(customAttributeMode switch
+        {
+            IlDasmCustomAttributeMode.Binary => [],
+            IlDasmCustomAttributeMode.Verbal => ["-caverbal"],
+            IlDasmCustomAttributeMode.Hidden => ["-noca"],
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(customAttributeMode),
+                customAttributeMode,
+                "Unrecognized ILDasm custom attribute mode."),
+        });
+        arguments.Add(inputFilePath);
+
         var result = await execution.RunAsync(ildasmExecutable, arguments);
 
         if (result.ExitCode != 0)

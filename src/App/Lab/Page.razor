@@ -335,7 +335,34 @@
                                     _ => ilDisassembler.ToString(),
                                 };
 
-                                @if (savedState.IlDisassembler == IlDisassembler.IlSpy)
+                                @if (savedState.IlDisassembler == IlDisassembler.IlDasm)
+                                {
+                                    <FluentSelect @bind-SelectedOption:get="savedState.IlDasmCustomAttributeMode"
+                                                  @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { IlDasmCustomAttributeMode = v })"
+                                                  Items="Enum.GetValues<IlDasmCustomAttributeMode>()"
+                                                  OptionText="getIlDasmCustomAttributeModeLabel"
+                                                  OptionTitle="getIlDasmCustomAttributeModeTitle"
+                                                  Width="max-content"
+                                                  AriaLabel="Custom attributes">
+                                    </FluentSelect>
+
+                                    static string getIlDasmCustomAttributeModeLabel(IlDasmCustomAttributeMode mode) => mode switch
+                                    {
+                                        IlDasmCustomAttributeMode.Binary => "Custom attributes: binary",
+                                        IlDasmCustomAttributeMode.Verbal => "Custom attributes: decoded",
+                                        IlDasmCustomAttributeMode.Hidden => "Custom attributes: hidden",
+                                        _ => mode.ToString(),
+                                    };
+
+                                    static string getIlDasmCustomAttributeModeTitle(IlDasmCustomAttributeMode mode) => mode switch
+                                    {
+                                        IlDasmCustomAttributeMode.Binary => "Default binary custom attribute blobs",
+                                        IlDasmCustomAttributeMode.Verbal => "Decode custom attribute blobs (/caverbal)",
+                                        IlDasmCustomAttributeMode.Hidden => "Suppress custom attributes (/noca)",
+                                        _ => mode.ToString(),
+                                    };
+                                }
+                                else if (savedState.IlDisassembler == IlDisassembler.IlSpy)
                                 {
                                     <FluentCheckbox @bind-Value:get="savedState.DecodeCustomAttributeBlobs"
                                                     @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { DecodeCustomAttributeBlobs = v })"

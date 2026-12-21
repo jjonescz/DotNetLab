@@ -982,7 +982,10 @@ public sealed class Compiler(
             return compilationInput.Preferences.IlDisassembler switch
             {
                 IlDisassembler.IlSpy => getIlSpyIl(peFile),
-                IlDisassembler.IlDasm => await ilDasmDisassembler.DisassembleAsync(peFile.PeStream, fullIl: compilationInput.Preferences.FullIl),
+                IlDisassembler.IlDasm => await ilDasmDisassembler.DisassembleAsync(
+                    peFile.PeStream,
+                    fullIl: compilationInput.Preferences.FullIl,
+                    compilationInput.Preferences.IlDasmCustomAttributeMode),
                 _ => throw new NotSupportedException($"Unrecognized IL disassembler: {compilationInput.Preferences.IlDisassembler}"),
             };
         }
