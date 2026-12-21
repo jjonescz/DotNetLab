@@ -228,8 +228,19 @@ internal sealed class WorkerController : IAsyncDisposable
         };
 
         var workerReady = new TaskCompletionSource();
+
+        var workerArguments = new List<string>
+        {
+            hostEnvironment.BaseAddress,
+            logging.LogLevel.ToString(),
+        };
+        if (workerConfigurer is not null)
+        {
+            workerArguments.AddRange(workerConfigurer.GetWorkerArguments());
+        }
+
         var worker = WorkerControllerInterop.CreateWorker(
-            scriptUrl: getWorkerUrl("../_content/DotNetLab.WorkerWebAssembly/main.js", [hostEnvironment.BaseAddress, logging.LogLevel.ToString()]),
+            scriptUrl: getWorkerUrl("../_content/DotNetLab.WorkerWebAssembly/main.js", workerArguments),
             messageHandler: void (string data) =>
             {
                 dispatcher.InvokeAsync(async () =>
@@ -289,7 +300,7 @@ internal sealed class WorkerController : IAsyncDisposable
             PingTimer = pingTimer,
         };
 
-        static string getWorkerUrl(string url, ReadOnlySpan<string> args)
+        static string getWorkerUrl(string url, IEnumerable<string> args)
         {
             // Append args as &arg=...&arg=...&arg=...
             var sb = new StringBuilder(url);
@@ -657,4 +668,6 @@ internal sealed class WorkerException : DotNetLabException
 public interface IWorkerConfigurer
 {
     void ConfigureWorkerServices(ServiceCollection services);
+
+    IEnumerable<string> GetWorkerArguments() => [];
 }

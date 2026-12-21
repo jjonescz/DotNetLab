@@ -21,5 +21,8 @@ internal sealed partial class WebAssemblyInterop
     public static partial Task RemoveAddedFilesAsync();
 
     [JSImport("runCommand", ModuleName)]
-    public static partial Task<JSObject> RunCommandAsync(string file, string[]? arguments);
+    public static partial Task<JSObject> RunCommandAsync(
+        string file,
+        string[]? arguments,
+        int? exactUncompressedByteLength);
 }

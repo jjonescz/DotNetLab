@@ -61,6 +61,16 @@
     <Content Update="$(IlDasmPath)" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />
   </ItemGroup>
 
+  <Target Name="AddBundledFileSizes"
+          BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="ResolvePackageAssets">
+    <Error Condition="!Exists('$(IlDasmPath)')" Text="Bundled file not found: '$(IlDasmPath)'." />
+    <ItemGroup>
+      <AssemblyMetadata Include="BundledFileSize.ildasm"
+                        Value="$([System.IO.File]::ReadAllBytes('$(IlDasmPath)').Length)" />
+    </ItemGroup>
+  </Target>
+
   <PropertyGroup>
     <NpmWorkspace>dnlab-wasm</NpmWorkspace>
   </PropertyGroup>

@@ -43,12 +43,19 @@ export async function removeAddedFiles(): Promise<void> {
     addedFiles.clear();
 }
 
-export async function runCommand(file: string, args?: readonly string[]): Promise<ExecResult<string>> {
+export async function runCommand(
+    file: string,
+    args?: readonly string[],
+    exactUncompressedByteLength?: number,
+): Promise<ExecResult<string>> {
     const [vm, guestPath] = await Promise.all([
         getOrCreateVm(),
-        ensureFile(file),
+        ensureFile(file, { exactUncompressedByteLength }),
     ]);
-    return await vm.exec(guestPath, args);
+    return exactUncompressedByteLength === undefined
+        ? await vm.exec(guestPath, args)
+        // Direct exec returns ETXTBSY for host-backed shared-memory files.
+        : await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
 }
 
 function getOrCreateVm(): Promise<KernelInstance> {
@@ -121,11 +128,20 @@ async function stageFile(file: string, options: StageFileOptions = {}): Promise<
     if (options.exactUncompressedByteLength !== undefined) {
         const shmFile = await vm.shm!.create(file, options.exactUncompressedByteLength, { mode: 0o755 });
         let offset = 0;
-        for await (const chunk of response.body) {
-            await shmFile.write(offset, chunk);
-            offset += chunk.byteLength;
+        try {
+            for await (const chunk of response.body) {
+                await shmFile.write(offset, chunk);
+                offset += chunk.byteLength;
+            }
+        } finally {
+            await shmFile.close();
         }
-        await shmFile.close();
+
+        if (offset !== options.exactUncompressedByteLength) {
+            throw new Error(
+                `Failed to stage '${file}': expected ${options.exactUncompressedByteLength} bytes, received ${offset}`,
+            );
+        }
 
         return guestPath;
     }

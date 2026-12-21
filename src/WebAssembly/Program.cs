@@ -51,11 +51,17 @@ file sealed class WebAssemblyAppHostEnvironment(IWebAssemblyHostEnvironment webA
 [SupportedOSPlatform("browser")]
 file sealed class WebAssemblyWorkerConfigurer : IWorkerConfigurer
 {
+    private readonly WebCommandExecutorOptions commandOptions =
+        WebCommandExecutorOptions.FromAssembly(typeof(Program).Assembly);
+
     public void ConfigureWorkerServices(ServiceCollection services)
     {
         services.AddScoped<IFileSystem, WebFileSystem>();
+        services.AddSingleton(commandOptions);
         services.AddScoped<ICommandExecutor, WebCommandExecutor>();
     }
+
+    public IEnumerable<string> GetWorkerArguments() => commandOptions.ToWorkerArguments();
 }
 
 file sealed class WebAssemblyCompilerOutputPlugin : ICompilerOutputPlugin
