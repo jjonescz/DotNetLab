@@ -34,7 +34,8 @@ public sealed class DefaultCommandExecution(
 
     public async Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
     {
-        var result = await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fileName, arguments ?? [])
+        var fullPath = Path.Join(AppContext.BaseDirectory, fileName);
+        var result = await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fullPath, arguments ?? [])
         {
             WorkingDirectory = workDir.FullName,
             RedirectStandardOutput = true,
