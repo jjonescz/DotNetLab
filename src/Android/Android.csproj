@@ -15,7 +15,9 @@
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
     <MauiAndroidSystemBarsUseMauiChrome>true</MauiAndroidSystemBarsUseMauiChrome>
 
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">android-x64</RuntimeIdentifier>
+    <!-- Watch can pass an empty global RuntimeIdentifier to its no-build launch after selecting a device. -->
+    <RuntimeIdentifiers Condition="'$(DotNetLabWatchBuild)' == 'true' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifier>
   
     <PublishAot>false</PublishAot>
     <PublishReadyToRun>false</PublishReadyToRun>

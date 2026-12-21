@@ -72,7 +72,9 @@ internal sealed class AndroidAppHostEnvironment(ILogger<AndroidAppHostEnvironmen
     private bool? _hasHardwareKeyboard;
     public ValueTask<bool> HasHardwareKeyboardAsync()
     {
-        return new(_hasHardwareKeyboard ??= Android.App.Application.Context.Resources?.Configuration is { } config &&
+        return new(_hasHardwareKeyboard ??=
+            DeviceInfo.Current.DeviceType != DeviceType.Virtual &&
+            Android.App.Application.Context.Resources?.Configuration is { } config &&
             config.Keyboard != Android.Content.Res.KeyboardType.Nokeys &&
             config.KeyboardHidden == Android.Content.Res.KeyboardHidden.No);
     }
