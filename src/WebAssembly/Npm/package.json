@@ -4,7 +4,7 @@
   "scripts": {
     "build": "node ./build.mjs"
   },
-  "devDependencies": {
+  "dependencies": {
     "unkernel": "0.3.0-261202-b033dc7"
   }
 }
