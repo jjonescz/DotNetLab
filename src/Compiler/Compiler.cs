@@ -1004,6 +1004,9 @@ public sealed class Compiler(
             {
                 disassembler.WriteAssemblyHeader(peFile.PeFile);
                 output.WriteLine();
+
+                disassembler.WriteModuleHeader(peFile.PeFile);
+                output.WriteLine();
             }
 
             disassembler.WriteModuleContents(peFile.PeFile);
