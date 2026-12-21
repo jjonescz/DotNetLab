@@ -19,5 +19,6 @@
   </Target>
 
   <Import Project=".\IndexHtmlGeneration.targets" />
+  <Import Project=".\IlDasm.targets" />
 
 </Project>

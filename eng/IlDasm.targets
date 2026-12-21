@@ -1,0 +1,68 @@
+<Project>
+
+  <!--
+    Bundles the native ildasm tool with the app.
+    The tool must match the platform the app runs on, so its RID is derived from the app's RuntimeIdentifier
+    and falls back to the build machine's portable RID (e.g., for local framework-dependent builds).
+    Projects can set IlDasmRuntimeIdentifier explicitly when the tool runs elsewhere (e.g., in an emulated VM).
+
+    On Android, there is no bionic build of ildasm, so the linux-musl build is bundled
+    together with the musl loader and C++ runtime libraries from Alpine Linux (see AndroidCommandExecutor).
+  -->
+  <PropertyGroup>
+    <_IlDasmIsAndroid Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</_IlDasmIsAndroid>
+    <_IlDasmPackageRoot>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</_IlDasmPackageRoot>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_IlDasmIsAndroid)' != 'true'">
+    <IlDasmRuntimeIdentifier Condition="'$(IlDasmRuntimeIdentifier)' == ''">$(RuntimeIdentifier)</IlDasmRuntimeIdentifier>
+    <IlDasmRuntimeIdentifier Condition="'$(IlDasmRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</IlDasmRuntimeIdentifier>
+    <_IlDasmPackageId>runtime.$(IlDasmRuntimeIdentifier).Microsoft.NETCore.ILDAsm</_IlDasmPackageId>
+    <IlDasmNativeDir>$(_IlDasmPackageRoot)$(_IlDasmPackageId.ToLowerInvariant())\$(NetCoreVersion)\runtimes\$(IlDasmRuntimeIdentifier)\native\</IlDasmNativeDir>
+    <IlDasmPath Condition="$(IlDasmRuntimeIdentifier.StartsWith('win'))">$(IlDasmNativeDir)ildasm.exe</IlDasmPath>
+    <IlDasmPath Condition="'$(IlDasmPath)' == ''">$(IlDasmNativeDir)ildasm</IlDasmPath>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_IlDasmIsAndroid)' != 'true'">
+    <PackageDownload Include="$(_IlDasmPackageId)" Version="[$(NetCoreVersion)]" />
+    <Content Include="$(IlDasmPath)" CopyToOutputDirectory="IfDifferent" />
+  </ItemGroup>
+
+  <!-- Android -->
+
+  <PropertyGroup Condition="'$(_IlDasmIsAndroid)' == 'true'">
+    <IlDasmAlpineVersion Condition="'$(IlDasmAlpineVersion)' == ''">v3.23</IlDasmAlpineVersion>
+    <_IlDasmAlpineRepositoryUrl>https://dl-cdn.alpinelinux.org/alpine/$(IlDasmAlpineVersion)/main</_IlDasmAlpineRepositoryUrl>
+    <_IlDasmAlpineDir>$(BaseIntermediateOutputPath)alpine\$(IlDasmAlpineVersion)\</_IlDasmAlpineDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_IlDasmIsAndroid)' == 'true'">
+    <_IlDasmAndroidAbi Include="android-x64" MuslRuntimeIdentifier="linux-musl-x64" AlpineArchitecture="x86_64" Abi="x86_64" />
+    <_IlDasmAndroidAbi Include="android-arm64" MuslRuntimeIdentifier="linux-musl-arm64" AlpineArchitecture="aarch64" Abi="arm64-v8a" />
+    <_IlDasmAndroidAbiUnused Include="@(_IlDasmAndroidAbi)" Exclude="$(RuntimeIdentifiers);$(RuntimeIdentifier)" />
+    <_IlDasmAndroidAbi Remove="@(_IlDasmAndroidAbiUnused)" />
+
+    <PackageDownload Include="@(_IlDasmAndroidAbi->'runtime.%(MuslRuntimeIdentifier).Microsoft.NETCore.ILDAsm')" Version="[$(NetCoreVersion)]" />
+
+    <_IlDasmAlpineFile Include="@(_IlDasmAndroidAbi->'lib/ld-musl-%(AlpineArchitecture).so.1')" Package="musl" ArchiveFileName="libmusl.so" />
+    <_IlDasmAlpineFile Include="@(_IlDasmAndroidAbi->'usr/lib/libgcc_s.so.1')" Package="libgcc" ArchiveFileName="libgcc_s.so" />
+    <_IlDasmAlpineFile Include="@(_IlDasmAndroidAbi->'usr/lib/libstdc++.so.6')" Package="libstdc++" ArchiveFileName="libstdcxx.so" />
+    <_IlDasmAlpineFile Update="@(_IlDasmAlpineFile)" Architecture="%(AlpineArchitecture)" DestinationPath="$(_IlDasmAlpineDir)%(AlpineArchitecture)\%(ArchiveFileName)" />
+
+    <!-- Files must be named lib*.so to be extracted to the native library directory, the only place Android allows executing from. -->
+    <AndroidNativeLibrary Include="@(_IlDasmAndroidAbi->'$(_IlDasmPackageRoot)runtime.%(MuslRuntimeIdentifier).microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\%(MuslRuntimeIdentifier)\native\ildasm')" ArchiveFileName="libildasm.so" />
+    <AndroidNativeLibrary Include="@(_IlDasmAlpineFile->'%(DestinationPath)')" />
+
+    <ProjectReference Include="$(MSBuildThisFileDirectory)BuildTasks\BuildTasks.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <UsingTask Condition="'$(_IlDasmIsAndroid)' == 'true'" TaskName="DotNetLab.DownloadAlpinePackageFiles" AssemblyFile="$(ArtifactsPath)\bin\BuildTasks\$(Configuration.ToLowerInvariant())\DotNetLab.BuildTasks.dll" />
+
+  <Target Name="DownloadIlDasmAlpineFiles"
+          Condition="'$(_IlDasmIsAndroid)' == 'true' and '@(_IlDasmAlpineFile)' != ''"
+          AfterTargets="ResolveProjectReferences"
+          BeforeTargets="CoreCompile">
+    <DownloadAlpinePackageFiles RepositoryUrl="$(_IlDasmAlpineRepositoryUrl)" Files="@(_IlDasmAlpineFile)" />
+  </Target>
+
+</Project>
