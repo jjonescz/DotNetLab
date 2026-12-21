@@ -369,7 +369,8 @@
                                                     Label="Decode custom attribute blobs" />
                                     <FluentCheckbox @bind-Value:get="savedState.ShowSequencePoints"
                                                     @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { ShowSequencePoints = v })"
-                                                    Label="Sequence points" />
+                                                    Label="Sequence points"
+                                                    Title="To show sequence points, '#:property DebugType=portable' is needed" />
                                 }
                                 <FluentCheckbox @bind-Value:get="savedState.FullIl"
                                                 @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { FullIl = v })"
