@@ -425,7 +425,7 @@ internal static class RazorUtil
             .FirstOrDefault(m => m.Name == methodName &&
                 m.GetParameters() is
                 [
-                    { ParameterType.FullName: "Microsoft.AspNetCore.Razor.Language.RazorProjectItem" },
+                { ParameterType.FullName: "Microsoft.AspNetCore.Razor.Language.RazorProjectItem" },
                     .. var rest
                 ] &&
                 rest.All(static p => p.IsOptional));

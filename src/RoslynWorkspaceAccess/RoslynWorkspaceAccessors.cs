@@ -93,12 +93,12 @@ public static class RoslynWorkspaceAccessors
                         !generatorDiagnostics.Contains(d)
                         ? DiagnosticDataSeverity.Hint
                         : d.Severity switch
-                    {
-                        DiagnosticSeverity.Error => DiagnosticDataSeverity.Error,
-                        DiagnosticSeverity.Warning => DiagnosticDataSeverity.Warning,
-                        DiagnosticSeverity.Hidden => DiagnosticDataSeverity.Hint,
-                        _ => DiagnosticDataSeverity.Info,
-                    },
+                        {
+                            DiagnosticSeverity.Error => DiagnosticDataSeverity.Error,
+                            DiagnosticSeverity.Warning => DiagnosticDataSeverity.Warning,
+                            DiagnosticSeverity.Hidden => DiagnosticDataSeverity.Hint,
+                            _ => DiagnosticDataSeverity.Info,
+                        },
                     Id: d.Id,
                     HelpLinkUri: d.HelpLink,
                     Message: d.Message ?? string.Empty,

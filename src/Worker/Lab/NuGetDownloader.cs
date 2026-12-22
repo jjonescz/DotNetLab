@@ -559,7 +559,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                 LoadForExecution = loadForExecution,
             };
         }
-        
+
         void addError(NuGetDependency dependency, string message)
         {
             errors.GetOrAdd(dependency, _ => []).Add(message);
@@ -711,7 +711,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
     private PackageDependency GetOrCreatePackageDependency(PackageIdentity packageIdentity, NuGetDllFilter dllFilter, Func<Task<NuGetDownloadablePackageResult>> resultFactory)
     {
         var key = new PackageKey { PackageIdentity = packageIdentity, DllFilter = dllFilter };
-        return packageCache.GetOrAdd(key, _ => 
+        return packageCache.GetOrAdd(key, _ =>
         {
             var package = new NuGetDownloadablePackage(dllFilter, resultFactory);
             return new PackageDependency
@@ -1064,7 +1064,7 @@ internal sealed class AnalyzerNuGetDllFilter(Version compilerRoslynVersion) : Nu
 
         var selectedRoslynVersion = usableFolders.Max(GetRoslynFolderVersion);
         var hasRoslynFolder = selectedRoslynVersion > new Version(0, 0);
-        
+
         var allowedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in usableFolders)
         {
@@ -1076,7 +1076,7 @@ internal sealed class AnalyzerNuGetDllFilter(Version compilerRoslynVersion) : Nu
                 }
                 continue;
             }
-            
+
             // Language-neutral helpers (analyzers/dotnet/*.dll). Needed even when a roslynN.N/cs DLL is selected.
             if (folder.Equals("analyzers/dotnet/", StringComparison.OrdinalIgnoreCase))
             {

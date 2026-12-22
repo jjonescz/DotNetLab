@@ -42,7 +42,7 @@ public sealed class TemplateCacheGenerator : IIncrementalGenerator
                         .Select(static t => (Text: t, FileName: Path.GetFileName(t.Path)))
                         .Where(t => t.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)),
                 ];
-                var comparable = new Comparable<ImmutableArray<(AdditionalText Text, string FileName)>, Comparers.ImmutableArray<(AdditionalText Text, string FileName), Comparers.Default<(AdditionalText Text, string FileName)>>> (result);
+                var comparable = new Comparable<ImmutableArray<(AdditionalText Text, string FileName)>, Comparers.ImmutableArray<(AdditionalText Text, string FileName), Comparers.Default<(AdditionalText Text, string FileName)>>>(result);
                 return (Name: name, Files: comparable);
             })
             .Select(static (t, ct) =>

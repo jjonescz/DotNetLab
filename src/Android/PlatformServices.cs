@@ -26,7 +26,7 @@ internal sealed class AndroidAppHostEnvironment(ILogger<AndroidAppHostEnvironmen
 
     public const string StoreUrl = $"https://play.google.com/store/apps/details?id={PackageName}";
 
-    public DesktopAppLink DesktopAppLink => field ??= 
+    public DesktopAppLink DesktopAppLink => field ??=
         new()
         {
             Url = StoreUrl,

@@ -1,7 +1,7 @@
 using DotNetLab.Lab;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Extensions.DependencyInjection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
@@ -722,20 +722,20 @@ public sealed class JitDisassemblerTests
 
         string[] types = ["Int32", "Int64", "String", "Object"];
         foreach (var type in genericType ? types : [""])
-        foreach (var argument in genericMethod ? types : [""])
-        {
-            var declaringType = genericType ? $"Program`1[System.{type}]" : "Program";
-            var method = genericMethod ? $"M<{argument}>()" : "M()";
-            var body = AssertMethodBody(text, $"{declaringType}.{method}");
-            if (genericType)
+            foreach (var argument in genericMethod ? types : [""])
             {
-                AssertMarker(body, "Outer", type);
+                var declaringType = genericType ? $"Program`1[System.{type}]" : "Program";
+                var method = genericMethod ? $"M<{argument}>()" : "M()";
+                var body = AssertMethodBody(text, $"{declaringType}.{method}");
+                if (genericType)
+                {
+                    AssertMarker(body, "Outer", type);
+                }
+                if (genericMethod)
+                {
+                    AssertMarker(body, "Inner", argument);
+                }
             }
-            if (genericMethod)
-            {
-                AssertMarker(body, "Inner", argument);
-            }
-        }
 
         static string MarkerCalls(string type, string prefix) => $$"""
             if (typeof({{type}}) == typeof(int)) Markers.{{prefix}}Int({{(prefix == "Outer" ? 0x1111 : 0x4444)}});

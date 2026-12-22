@@ -7,13 +7,13 @@ namespace DotNetLab;
 public sealed class AnalyzerNuGetDllFilterTests
 {
     private static readonly Version Roslyn48 = new(4, 8, 0);
-    
+
     private static string[] Include(Version compiler, params string[] files)
     {
         var filter = new AnalyzerNuGetDllFilter(compiler).GetFilter(files, "Test.Package");
         return [.. files.Where(filter)];
     }
-    
+
     [TestMethod]
     public void IncludesLanguageNeutralHelpersWithCSharpAnalyzers()
     {
@@ -22,12 +22,12 @@ public sealed class AnalyzerNuGetDllFilterTests
             "analyzers/dotnet/Helper.dll",
             "analyzers/dotnet/cs/CSharp.dll",
             "lib/net8.0/Lib.dll");
-        
+
         included.Should().Equal(
             "analyzers/dotnet/Helper.dll",
             "analyzers/dotnet/cs/CSharp.dll");
     }
-    
+
     [TestMethod]
     public void KeepsNewestCompatibleRoslynFolder_SkipsOlderAndNewer()
     {
@@ -36,10 +36,10 @@ public sealed class AnalyzerNuGetDllFilterTests
             "analyzers/dotnet/roslyn3.11/cs/Old.dll",
             "analyzers/dotnet/roslyn4.4/cs/Current.dll",
             "analyzers/dotnet/roslyn4.12/cs/TooNew.dll");
-        
+
         included.Should().Equal("analyzers/dotnet/roslyn4.4/cs/Current.dll");
     }
-    
+
     [TestMethod]
     public void KeepsHelpersWhenRoslynFolderIsSelected_SkipsUnversionedCSharp()
     {
@@ -48,12 +48,12 @@ public sealed class AnalyzerNuGetDllFilterTests
             "analyzers/dotnet/Helper.dll",
             "analyzers/dotnet/cs/Unversioned.dll",
             "analyzers/dotnet/roslyn4.4/cs/Versioned.dll");
-        
+
         included.Should().Equal(
             "analyzers/dotnet/Helper.dll",
             "analyzers/dotnet/roslyn4.4/cs/Versioned.dll");
     }
-    
+
     [TestMethod]
     public void SkipsVisualBasic()
     {
@@ -61,10 +61,10 @@ public sealed class AnalyzerNuGetDllFilterTests
             Roslyn48,
             "analyzers/dotnet/cs/CSharp.dll",
             "analyzers/dotnet/vb/VisualBasic.dll");
-        
+
         included.Should().Equal("analyzers/dotnet/cs/CSharp.dll");
     }
-    
+
     [TestMethod]
     public void ReturnsNoneWhenNoAnalyzerDlls()
     {

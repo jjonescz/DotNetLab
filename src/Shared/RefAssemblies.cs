@@ -37,7 +37,7 @@ public static class RefAssemblies
                 // Skip analyzers and documentation, they are loaded separately.
                 continue;
             }
-            
+
             using var stream = assembly.GetManifestResourceStream(name)
                 ?? throw new InvalidOperationException($"Did not find resource '{name}'.");
             var bytes = new byte[stream.Length];

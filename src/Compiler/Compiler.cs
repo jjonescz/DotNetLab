@@ -202,23 +202,23 @@ public sealed class Compiler(
         parseOptions = Config.Instance.ConfigureCSharpParseOptions(parseOptions);
         emitOptions = Config.Instance.ConfigureEmitOptions(emitOptions);
         references = Config.Instance.ConfigureReferences(references);
-        
+
         var packageAnalyzerAssemblies = Config.Instance.ConfigureAnalyzers();
         var sdkAnalyzers = SdkAnalyzerAssemblies.All;
-        
+
         // A #:package can ship the same generator as the ref pack, e.g. System.Text.Json.
         // Keep the ref-pack copy so the versions do not conflict.
         var sdkNames = new HashSet<string>(
             sdkAnalyzers.Select(static a => a.Name),
             StringComparer.OrdinalIgnoreCase);
-        
+
         packageAnalyzerAssemblies = packageAnalyzerAssemblies
             .RemoveAll(a => sdkNames.Contains(a.Name));
-        
+
         var analyzerAssemblies = packageAnalyzerAssemblies.AddRange(sdkAnalyzers);
         analyzerReference = AnalyzerLoader.Load(alc, analyzerAssemblies, runAnalyzers, logger, out var analyzerLoadDiagnostics);
         var packageGenerators = analyzerReference.GetGenerators(LanguageNames.CSharp);
-        
+
         if (logger.IsEnabled(LogLevel.Debug) && references.Assemblies != RefAssemblies.All)
         {
             logger.LogDebug("Using references:\n{References}", references.Assemblies
@@ -532,7 +532,7 @@ public sealed class Compiler(
         {
             Debug.Assert(!additionalSyntaxTrees.IsDefault);
 
-            var dispose = () => 
+            var dispose = () =>
             {
                 peFile?.Dispose();
             };
@@ -674,7 +674,7 @@ public sealed class Compiler(
                 .. packageGenerators,
             ];
 
-            if (generatorDriver is null || 
+            if (generatorDriver is null ||
                 packageAnalyzerAssemblies.Length > 0 ||
                 lastPackageAnalyzerAssembliesCount > 0)
             {

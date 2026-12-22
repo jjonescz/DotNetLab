@@ -1,11 +1,11 @@
+using Microsoft.JSInterop;
+using PolyType;
+using PolyType.Abstractions;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.JSInterop;
-using PolyType;
-using PolyType.Abstractions;
 
 namespace DotNetLab;
 
@@ -117,7 +117,7 @@ internal sealed class LocalStorageService(
             TPropertyType? value;
             try
             {
-                value = JsonSerializer.Deserialize<TPropertyType>(json, jsonOptions);  
+                value = JsonSerializer.Deserialize<TPropertyType>(json, jsonOptions);
             }
             catch (Exception ex)
             {

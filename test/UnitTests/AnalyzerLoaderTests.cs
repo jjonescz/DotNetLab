@@ -1,11 +1,11 @@
-using System.Runtime.InteropServices;
-using System.Runtime.Loader;
 using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 
 namespace DotNetLab;
 
@@ -70,7 +70,7 @@ public sealed class AnalyzerLoaderTests
             alc.Unload();
         }
     }
-    
+
     [TestMethod]
     public void Load_IgnoresUnloadableNonExtensionTypes()
     {

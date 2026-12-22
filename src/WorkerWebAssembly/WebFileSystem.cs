@@ -1,7 +1,7 @@
+using DotNetLab.Lab;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
-using DotNetLab.Lab;
 
 namespace DotNetLab;
 

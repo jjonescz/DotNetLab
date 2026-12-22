@@ -32,7 +32,7 @@ public sealed class ExecutorTests
         const string uri = "file:///in/test/Input.cs";
         await executor.HandleAsync(new WorkerInputMessage.OnDidChangeWorkspace(
             [new(uri, "Input.cs") { NewContent = input.Inputs.Value[0].Text }], Refresh: false)
-            { Id = 1, InputLoadId = 1 });
+        { Id = 1, InputLoadId = 1 });
         await languageServices.OnCompilationFinishedAsync();
         var nextInput = new CompilationInput(new(
         [
@@ -45,12 +45,13 @@ public sealed class ExecutorTests
         if (replacement == "compile")
         {
             await executor.HandleAsync(new WorkerInputMessage.Compile(nextInput, LanguageServicesEnabled: false)
-                { Id = 2, InputLoadId = 1 });
+            { Id = 2, InputLoadId = 1 });
         }
         else if (replacement == "output")
         {
             var output = await executor.HandleAsync(new WorkerInputMessage.GetOutput(
-                nextInput, File: null, OutputType: CompiledAssembly.DiagnosticsOutputType) { Id = 2 });
+                nextInput, File: null, OutputType: CompiledAssembly.DiagnosticsOutputType)
+            { Id = 2 });
             Assert.Contains("replacement", output.GetText());
         }
 
@@ -336,7 +337,7 @@ public sealed class ExecutorTests
             {
                 // We only really care about this provider which is used by the background worker.
                 // The app itself shouldn't be logging anything while user's code is executing.
-                builder.AddProvider(new SimpleConsoleLoggerProvider()); 
+                builder.AddProvider(new SimpleConsoleLoggerProvider());
             });
         });
 
