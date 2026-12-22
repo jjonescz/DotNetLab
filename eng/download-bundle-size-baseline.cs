@@ -127,11 +127,16 @@ if (string.IsNullOrWhiteSpace(environmentPath))
     throw new InvalidOperationException("GITHUB_ENV is required.");
 }
 
+var serverUrl = Environment.GetEnvironmentVariable("GITHUB_SERVER_URL") ?? "https://github.com";
+var baselineUrl = baseline.Kind == BaselineKind.Staging
+    ? $"{serverUrl.TrimEnd('/')}/{repository}/actions/runs/{baseline.Id}"
+    : $"{serverUrl.TrimEnd('/')}/{repository}/releases/tag/{Uri.EscapeDataString(baseline.Id)}";
 var environmentVariables = new List<string>
 {
     $"BUNDLE_BASE_PATH={bundlePath}",
     $"BUNDLE_BASE_VERSION={version}",
     $"BUNDLE_BASE_SOURCE={baseline.Kind.ToString().ToLowerInvariant()} ({baseline.Timestamp:O})",
+    $"BUNDLE_BASE_URL={baselineUrl}",
 };
 if (platform == Platform.Android)
 {
@@ -144,6 +149,7 @@ Console.WriteLine(
     $"Selected {baseline.Kind.ToString().ToLowerInvariant()} {platform} baseline " +
     $"from {baseline.Timestamp:O}.");
 Console.WriteLine($"Version: {version}");
+Console.WriteLine($"Baseline: {baselineUrl}");
 return 0;
 
 static PlatformConfiguration getConfiguration(Platform platform)
@@ -170,6 +176,7 @@ static async Task<Baseline?> findStagingBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
+    var currentCommit = Environment.GetEnvironmentVariable("GITHUB_SHA");
     var artifactNamesByRunId = new Dictionary<string, HashSet<string>>();
     foreach (var artifactName in configuration.ArtifactNames)
     {
@@ -226,6 +233,11 @@ static async Task<Baseline?> findStagingBaselineAsync(
         if (run is null ||
             run["conclusion"]?.GetValue<string>() != "success" ||
             run["event"]?.GetValue<string>() == "pull_request" ||
+            (!string.IsNullOrWhiteSpace(currentCommit) &&
+                string.Equals(
+                    run["head_sha"]?.GetValue<string>(),
+                    currentCommit,
+                    StringComparison.Ordinal)) ||
             !string.Equals(
                 run["path"]?.GetValue<string>(),
                 $".github/workflows/{configuration.Workflow}",

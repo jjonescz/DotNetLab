@@ -98,7 +98,10 @@ jobs:
 
   check-bundle-size:
     name: Bundle size (${{ matrix.platform }})
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: bundle-size-${{ matrix.platform }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
