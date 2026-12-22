@@ -32,7 +32,7 @@
           DependsOnTargets="NpmInstall"
           Condition="'$(DesignTimeBuild)' != 'true'"
           Inputs="@(NpmInput);@(NpmWorkspaceInput)"
-          Outputs="$(IntermediateOutputPath)npm-build.stamp">
+          Outputs="$(IntermediateOutputPath)npm-build.stamp;wwwroot\js\bundle\jslib.js">
     <Exec Command="npm run build --workspace=$(NpmWorkspace)" WorkingDirectory="$(MSBuildThisFileDirectory).." />
     <MakeDir Directories="$(IntermediateOutputPath)" />
     <Touch Files="$(IntermediateOutputPath)npm-build.stamp" AlwaysCreate="true" />
