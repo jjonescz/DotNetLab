@@ -30,6 +30,10 @@ var baselineSource = Environment.GetEnvironmentVariable("BUNDLE_BASE_SOURCE");
 var baselineLabel = string.IsNullOrWhiteSpace(baselineSource)
     ? "Base"
     : $"Base ({baselineSource})";
+var baselineUrl = Environment.GetEnvironmentVariable("BUNDLE_BASE_URL");
+var linkedBaselineLabel = string.IsNullOrWhiteSpace(baselineUrl)
+    ? baselineLabel
+    : $"[{baselineLabel}]({baselineUrl})";
 
 Console.WriteLine(
     $"{platform}: {formatBytes(baseline.Bytes)} -> {formatBytes(current.Bytes)} " +
@@ -45,7 +49,7 @@ if (!string.IsNullOrWhiteSpace(summaryPath))
 
         | | Files | Size |
         | --- | ---: | ---: |
-        | {baselineLabel} | {baseline.FileCount:N0} | {formatBytes(baseline.Bytes)} |
+        | {linkedBaselineLabel} | {baseline.FileCount:N0} | {formatBytes(baseline.Bytes)} |
         | Current | {current.FileCount:N0} | {formatBytes(current.Bytes)} |
         | Change | — | {deltaText} bytes ({deltaPercent}) |
         | Threshold | — | ±{MaximumPercentageChange:0.0000}% |
