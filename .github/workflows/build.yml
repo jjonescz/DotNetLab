@@ -21,6 +21,23 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Build file-based apps
+        shell: pwsh
+        run: |
+          $apps = @(git ls-files -- '*.cs' |
+            Where-Object { (Get-Content -LiteralPath $_ -TotalCount 1) -eq '#!/usr/bin/env dotnet' })
+          if ($apps.Count -eq 0) {
+            throw 'No file-based apps found.'
+          }
+
+          foreach ($app in $apps) {
+            Write-Host "Building $app"
+            dotnet build $app -p:TreatWarningsAsErrors=true -bl:$app.binlog
+            if ($LASTEXITCODE -ne 0) {
+              throw "Building $app failed."
+            }
+          }
+
       - name: Build
         id: build
         run: dotnet build -warnaserror -p:TreatWarningsAsErrors=true -bl:build.binlog
@@ -89,7 +106,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Build Release APK
-        run: dotnet build src/Android -c Release -r android-arm64 -p:AndroidPackageFormat=apk -bl:android.binlog
+        run: dotnet build src/Android -warnaserror -p:TreatWarningsAsErrors=true -c Release -r android-arm64 -p:AndroidPackageFormat=apk -bl:android.binlog
 
       - name: Test Android assembly store
         run: >
@@ -165,6 +182,8 @@ jobs:
             $projectPath
             '-c'
             'Release'
+            '-warnaserror'
+            '-p:TreatWarningsAsErrors=true'
             "-p:ArtifactsPath=$artifactsPath"
             "-p:Version=$env:BUNDLE_BASE_VERSION"
           )

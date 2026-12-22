@@ -56,6 +56,10 @@ jobs:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           version_code=$(dotnet run --file eng/promote-android.cs -- --next-version-code)
+          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+            echo "Invalid Android version code: $version_code" >&2
+            exit 1
+          fi
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
 
       - name: Get release notes
