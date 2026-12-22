@@ -170,6 +170,7 @@ static async Task<Baseline?> findStagingBaselineAsync(
     string repository,
     PlatformConfiguration configuration)
 {
+    var currentCommit = Environment.GetEnvironmentVariable("GITHUB_SHA");
     var artifactNamesByRunId = new Dictionary<string, HashSet<string>>();
     foreach (var artifactName in configuration.ArtifactNames)
     {
@@ -226,6 +227,11 @@ static async Task<Baseline?> findStagingBaselineAsync(
         if (run is null ||
             run["conclusion"]?.GetValue<string>() != "success" ||
             run["event"]?.GetValue<string>() == "pull_request" ||
+            (!string.IsNullOrWhiteSpace(currentCommit) &&
+                string.Equals(
+                    run["head_sha"]?.GetValue<string>(),
+                    currentCommit,
+                    StringComparison.Ordinal)) ||
             !string.Equals(
                 run["path"]?.GetValue<string>(),
                 $".github/workflows/{configuration.Workflow}",
