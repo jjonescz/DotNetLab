@@ -25,7 +25,8 @@
     <Exec Command="npm ci" WorkingDirectory="$(MSBuildThisFileDirectory).." />
   </Target>
 
-  <Target Name="NpmBuild" BeforeTargets="PrepareForBuild;ResolveProjectStaticWebAssets"
+  <!-- ResolveProjectStaticWebAssets runs after project references, serializing the shared workspace install. -->
+  <Target Name="NpmBuild" BeforeTargets="ResolveProjectStaticWebAssets"
           DependsOnTargets="NpmInstall"
           Condition="'$(DesignTimeBuild)' != 'true'"
           Inputs="@(NpmInput);@(NpmWorkspaceInput)"
