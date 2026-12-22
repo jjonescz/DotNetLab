@@ -34,8 +34,6 @@
     <IlDasmAlpineVersion Condition="'$(IlDasmAlpineVersion)' == ''">v3.23</IlDasmAlpineVersion>
     <_IlDasmAlpineRepositoryUrl>https://dl-cdn.alpinelinux.org/alpine/$(IlDasmAlpineVersion)/main</_IlDasmAlpineRepositoryUrl>
     <_IlDasmAlpineDir>$(BaseIntermediateOutputPath)alpine\$(IlDasmAlpineVersion)\</_IlDasmAlpineDir>
-    <!-- Reused MSBuild nodes can lock task assemblies for the lifetime of the process. -->
-    <_IlDasmBuildTasksAssembly>$(ArtifactsPath)\obj\IlDasmBuildTasks\$([System.Guid]::NewGuid())\DotNetLab.BuildTasks.dll</_IlDasmBuildTasksAssembly>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_IlDasmIsAndroid)' == 'true'">
@@ -54,25 +52,13 @@
     <!-- Files must be named lib*.so to be extracted to the native library directory, the only place Android allows executing from. -->
     <AndroidNativeLibrary Include="@(_IlDasmAndroidAbi->'$(_IlDasmPackageRoot)runtime.%(MuslRuntimeIdentifier).microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\%(MuslRuntimeIdentifier)\native\ildasm')" ArchiveFileName="libildasm.so" />
     <AndroidNativeLibrary Include="@(_IlDasmAlpineFile->'%(DestinationPath)')" />
-
-    <ProjectReference Include="$(MSBuildThisFileDirectory)BuildTasks\BuildTasks.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 
-  <UsingTask Condition="'$(_IlDasmIsAndroid)' == 'true'" TaskName="DotNetLab.DownloadAlpinePackageFiles" AssemblyFile="$(_IlDasmBuildTasksAssembly)" TaskFactory="TaskHostFactory" />
-
-  <Target Name="CopyIlDasmBuildTasksAssembly"
-          Condition="'$(_IlDasmIsAndroid)' == 'true' and '@(_IlDasmAlpineFile)' != ''">
-    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(_IlDasmBuildTasksAssembly)'))" />
-    <Copy SourceFiles="$(ArtifactsPath)\bin\BuildTasks\$(Configuration.ToLowerInvariant())\DotNetLab.BuildTasks.dll"
-          DestinationFiles="$(_IlDasmBuildTasksAssembly)" />
-    <ItemGroup>
-      <FileWrites Include="$(_IlDasmBuildTasksAssembly)" />
-    </ItemGroup>
-  </Target>
+  <Import Project="$(MSBuildThisFileDirectory)BuildTasks\BuildTasks.targets" Condition="'$(_IlDasmIsAndroid)' == 'true'" />
 
   <Target Name="DownloadIlDasmAlpineFiles"
           Condition="'$(_IlDasmIsAndroid)' == 'true' and '@(_IlDasmAlpineFile)' != ''"
-          DependsOnTargets="CopyIlDasmBuildTasksAssembly"
+          DependsOnTargets="PrepareDotNetLabBuildTasks"
           AfterTargets="ResolveProjectReferences"
           BeforeTargets="CoreCompile">
     <DownloadAlpinePackageFiles RepositoryUrl="$(_IlDasmAlpineRepositoryUrl)" Files="@(_IlDasmAlpineFile)" />
