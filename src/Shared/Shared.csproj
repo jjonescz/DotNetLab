@@ -17,18 +17,6 @@
     <EmbeddedResource Include="@(_RefAssemblyToEmbed)" WithCulture="false" LogicalName="%(FileName)" Link="Ref/%(FileName)%(Extension)" />
   </ItemGroup>
 
-  <Target Name="AddRefDocumentationResources" BeforeTargets="AssignTargetPaths">
-    <ItemGroup>
-      <_RefDocumentationToEmbed Include="@(_RefAssemblyToEmbed->'%(RootDir)%(Directory)%(FileName).xml')" />
-      <_RefDocumentationToEmbed Remove="@(_RefDocumentationToEmbed)" Condition="!Exists('%(FullPath)')" />
-      <EmbeddedResource
-        Include="@(_RefDocumentationToEmbed)"
-        WithCulture="false"
-        LogicalName="doc:%(FileName)"
-        Link="RefDocs/%(FileName)%(Extension)" />
-    </ItemGroup>
-  </Target>
-  
   <!-- BCL source generators. The analyzer: prefix keeps them out of RefAssemblies. -->
 
   <ItemGroup>
@@ -38,6 +26,12 @@
       WithCulture="false"
       LogicalName="analyzer:%(FileName)"
       Link="Analyzers/%(FileName)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharedMicrosoftDocumentation\SharedMicrosoftDocumentation.csproj" />
+    <ProjectReference Include="..\SharedRuntimeDocumentation\SharedRuntimeDocumentation.csproj" />
+    <ProjectReference Include="..\SharedSystemDocumentation\SharedSystemDocumentation.csproj" />
   </ItemGroup>
 
 </Project>

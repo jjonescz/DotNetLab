@@ -1858,6 +1858,7 @@ public sealed class LanguageServiceTests
         var consoleReference = RefAssemblies.All.Single(static a => a.Name == "System.Console");
         consoleReference.Documentation.IsDefault.Should().BeTrue();
         consoleReference.DocumentationResourceName.Should().Be("doc:System.Console");
+        Assert.AreSame(typeof(SharedSystemDocumentation).Assembly, consoleReference.DocumentationResourceAssembly);
 
         var services = WorkerServices.CreateTest(TestContext);
         var compiler = services.GetRequiredService<CompilerProxy>();

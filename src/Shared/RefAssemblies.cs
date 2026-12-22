@@ -6,13 +6,27 @@ public static class RefAssemblies
 {
     private const string documentationResourcePrefix = "doc:";
 
+    private static readonly Assembly[] documentationAssemblies =
+    [
+        typeof(SharedMicrosoftDocumentation).Assembly,
+        typeof(SharedRuntimeDocumentation).Assembly,
+        typeof(SharedSystemDocumentation).Assembly,
+    ];
+
     private static readonly Lazy<ImmutableArray<RefAssembly>> all = new(GetAll);
 
     private static ImmutableArray<RefAssembly> GetAll()
     {
         var assembly = typeof(RefAssemblies).Assembly;
         var names = assembly.GetManifestResourceNames();
-        var resourceNames = names.ToHashSet(StringComparer.Ordinal);
+        var documentationResources = documentationAssemblies
+            .SelectMany(static resourceAssembly => resourceAssembly
+                .GetManifestResourceNames()
+                .Select(resourceName => (ResourceName: resourceName, ResourceAssembly: resourceAssembly)))
+            .ToDictionary(
+                static resource => resource.ResourceName,
+                static resource => resource.ResourceAssembly,
+                StringComparer.Ordinal);
         var builder = ImmutableArray.CreateBuilder<RefAssembly>(names.Length);
 
         foreach (var name in names)
@@ -30,15 +44,17 @@ public static class RefAssemblies
             stream.ReadExactly(bytes, 0, bytes.Length);
 
             string documentationResourceName = documentationResourcePrefix + name;
+            documentationResources.TryGetValue(documentationResourceName, out var documentationResourceAssembly);
 
             builder.Add(new()
             {
                 Name = name,
                 FileName = name + ".dll",
                 Bytes = ImmutableCollectionsMarshal.AsImmutableArray(bytes),
-                DocumentationResourceName = resourceNames.Contains(documentationResourceName)
+                DocumentationResourceName = documentationResourceAssembly is not null
                     ? documentationResourceName
                     : null,
+                DocumentationResourceAssembly = documentationResourceAssembly,
                 Source = "Built-in",
             });
         }
@@ -75,6 +91,7 @@ public readonly struct RefAssembly
 
     public ImmutableArray<byte> Documentation { get; init; }
     public string? DocumentationResourceName { get; init; }
+    public Assembly? DocumentationResourceAssembly { get; init; }
     public Func<Task<ImmutableArray<byte>>>? DocumentationLoader { get; init; }
 
     /// <summary>

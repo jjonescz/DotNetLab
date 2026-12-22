@@ -63,6 +63,8 @@ To hit breakpoints, it is recommended to turn off the worker (in app settings).
 - `src/Server`: a Blazor Server entrypoint for easier development of the App
   (it has better tooling support for hot reload and debugging).
 - `src/Shared`: code used by `Compiler` that does not depend on Roslyn/Razor.
+- `src/Shared*Documentation`: resource-only assemblies that split embedded framework XML docs
+  into files below Cloudflare Pages' per-file upload limit.
 - `src/WebAssembly`: web-assembly host of the `App` (this is what's deployed online).
   - Trying out published version locally:
     ```ps1

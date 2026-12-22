@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(NetCoreVersion)]" />
+  </ItemGroup>
+
+  <Target Name="AddSystemDocumentationResources" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_RefDocumentationToEmbed Include="$(NuGetPackageRoot)\microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\System*.xml"
+        Exclude="$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\System.Runtime*.xml" />
+      <EmbeddedResource
+        Include="@(_RefDocumentationToEmbed)"
+        WithCulture="false"
+        LogicalName="doc:%(FileName)"
+        Link="RefDocs/%(FileName)%(Extension)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
