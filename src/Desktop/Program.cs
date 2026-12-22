@@ -1,9 +1,9 @@
-using System.Runtime.CompilerServices;
 using DotNetLab.Lab;
 using Microsoft.AspNetCore.Hosting.StaticWebAssets;
 using Microsoft.Extensions.FileProviders;
 using Photino.Blazor;
 using Photino.NET;
+using System.Runtime.CompilerServices;
 
 namespace DotNetLab;
 

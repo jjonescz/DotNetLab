@@ -95,7 +95,7 @@ internal sealed class CompilerDependencyProvider(
                 PackageDependency? found = null;
 
                 var specifiers = CompilerVersionSpecifier.Parse(version);
-                specifierLoop: foreach (var specifier in specifiers)
+            specifierLoop: foreach (var specifier in specifiers)
                 {
                     any = true;
                     foreach (var plugin in resolvers)

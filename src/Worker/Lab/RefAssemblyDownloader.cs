@@ -20,7 +20,7 @@ internal sealed class RefAssemblyDownloader(Lazy<NuGetDownloader> nuGetDownloade
                 ],
                 dllFilter);
         }
-        
+
         if (".NETFramework".Equals(parsed.Framework, StringComparison.OrdinalIgnoreCase))
         {
             // e.g., `build/.NETFramework/v4.7.2/*.dll`
@@ -30,7 +30,7 @@ internal sealed class RefAssemblyDownloader(Lazy<NuGetDownloader> nuGetDownloade
                 [new NuGetDependency { PackageId = packageId, VersionRange = "*-*" }],
                 dllFilter);
         }
-        
+
         if (".NETStandard".Equals(parsed.Framework, StringComparison.OrdinalIgnoreCase) &&
             parsed.Version == new Version(2, 0, 0, 0))
         {
@@ -40,7 +40,7 @@ internal sealed class RefAssemblyDownloader(Lazy<NuGetDownloader> nuGetDownloade
                 [new NuGetDependency { PackageId = "NETStandard.Library", VersionRange = "2.0.*-*" }],
                 dllFilter);
         }
-        
+
         if (".NETStandard".Equals(parsed.Framework, StringComparison.OrdinalIgnoreCase) &&
             parsed.Version == new Version(2, 1, 0, 0))
         {

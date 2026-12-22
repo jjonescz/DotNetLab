@@ -102,7 +102,7 @@ internal sealed class ConfigCollector : IConfig
     {
         additionalAnalyzers.Add(configure);
     }
-    
+
     public ImmutableArray<RefAssembly> ConfigureAnalyzers()
     {
         if (additionalAnalyzers.Count == 0)

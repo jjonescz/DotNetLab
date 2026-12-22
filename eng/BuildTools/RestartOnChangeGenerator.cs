@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace DotNetLab;
 

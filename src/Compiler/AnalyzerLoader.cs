@@ -1,12 +1,12 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.Extensions.Logging;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CodeFixes;
-using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.Extensions.Logging;
 
 namespace DotNetLab;
 
@@ -69,7 +69,7 @@ internal static class AnalyzerLoader
                     logger.LogWarning("Analyzer '{Name}' was already loaded, skipping duplicate.", analyzer.Name);
                     continue;
                 }
-                
+
                 loaded.Add((assembly, analyzer));
             }
             catch (Exception ex)

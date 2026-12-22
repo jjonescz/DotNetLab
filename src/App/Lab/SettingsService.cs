@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using PolyType;
+using System.ComponentModel;
 
 namespace DotNetLab.Lab;
 

@@ -165,7 +165,7 @@ public sealed record DiagnosticData(
         bool excludeSeverity = false)
     {
         return Util.Compare(this, other,
-            (excludeFilePath, excludeSeverity), 
+            (excludeFilePath, excludeSeverity),
             static (x, arg) => (
                 arg.excludeFilePath ? null : x.FilePath,
                 x.StartLineNumber,
