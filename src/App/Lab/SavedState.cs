@@ -330,6 +330,12 @@ internal sealed record SavedState
     [ProtoMember(22)]
     public bool ShowDeclarationDocument { get; init; }
 
+    [ProtoMember(24)]
+    public IlDisassembler IlDisassembler { get; init; }
+
+    [ProtoMember(25)]
+    public IlDasmCustomAttributeMode IlDasmCustomAttributeMode { get; init; }
+
     [ProtoMember(13)]
     public bool DecodeCustomAttributeBlobs { get; init; }
 
@@ -432,6 +438,8 @@ internal sealed record SavedState
             ShowOperations = ShowOperations,
             ShowBoundNodes = ShowBoundNodes,
             ShowDeclarationDocument = ShowDeclarationDocument,
+            IlDisassembler = IlDisassembler,
+            IlDasmCustomAttributeMode = IlDasmCustomAttributeMode,
             DecodeCustomAttributeBlobs = DecodeCustomAttributeBlobs,
             ShowSequencePoints = ShowSequencePoints,
             FullIl = FullIl,
@@ -449,6 +457,8 @@ internal sealed record SavedState
             ShowOperations = preferences.ShowOperations,
             ShowBoundNodes = preferences.ShowBoundNodes,
             ShowDeclarationDocument = preferences.ShowDeclarationDocument,
+            IlDisassembler = preferences.IlDisassembler,
+            IlDasmCustomAttributeMode = preferences.IlDasmCustomAttributeMode,
             DecodeCustomAttributeBlobs = preferences.DecodeCustomAttributeBlobs,
             ShowSequencePoints = preferences.ShowSequencePoints,
             FullIl = preferences.FullIl,

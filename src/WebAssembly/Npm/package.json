@@ -1,0 +1,10 @@
+{
+  "name": "dnlab-wasm",
+  "private": true,
+  "scripts": {
+    "build": "node ./build.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261202-b033dc7"
+  }
+}

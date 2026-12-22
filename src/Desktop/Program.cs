@@ -104,7 +104,11 @@ static class Program
 
         App.Initialize(services);
 
-        app.MainWindow.SetTitle("dnlab");
+        app.MainWindow.SetTitle("dnlab"
+#if DEBUG
+            + " (DEBUG)"
+#endif
+        );
 
         if (OperatingSystem.IsWindows())
         {
@@ -223,6 +227,7 @@ file sealed class DesktopWorkerConfigurer : IWorkerConfigurer
     {
         services.AddScoped<IFileSystem, DesktopFileSystem>();
         services.AddScoped<IJitAsmDisassembler, JitAsmDisassembler>();
+        services.AddScoped<ICommandExecutor, DefaultCommandExecutor>();
         services.Configure<CompilerProxyOptions>(static options =>
         {
             options.AssembliesAreAlwaysInDllFormat = true;

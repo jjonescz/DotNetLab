@@ -60,6 +60,21 @@ public enum SymbolDisplayKinds
     Both = Public | Internal,
 }
 
+[ProtoContract]
+public enum IlDisassembler
+{
+    IlSpy,
+    IlDasm,
+}
+
+[ProtoContract]
+public enum IlDasmCustomAttributeMode
+{
+    Binary,
+    Verbal,
+    Hidden,
+}
+
 /// <summary>
 /// These can be saved locally as user's preferences and
 /// also are saved with the input as they affect the output.
@@ -76,6 +91,8 @@ public sealed record CompilationPreferences
     public bool ShowOperations { get; init; }
     public bool ShowBoundNodes { get; init; }
     public bool ShowDeclarationDocument { get; init; }
+    public IlDisassembler IlDisassembler { get; init; }
+    public IlDasmCustomAttributeMode IlDasmCustomAttributeMode { get; init; }
     public bool DecodeCustomAttributeBlobs { get; init; }
     public bool ShowSequencePoints { get; init; }
     public bool FullIl { get; init; }
@@ -495,7 +512,11 @@ public sealed class CompiledFileOutput
         // We handle exceptions here so they have all the advantages of output processing, e.g., caching.
         CompiledFileLazyResult handleException(Exception ex)
         {
-            var text = stripExceptionStackTrace ? $"{ex.GetType().FullName}: {ex.Message}" : ex.ToString();
+            var text = ex is DotNetLabException e
+                ? e.Message
+                : stripExceptionStackTrace
+                ? $"{ex.GetType().FullName}: {ex.Message}"
+                : ex.ToFullString();
             var metadata = CompiledFileOutputMetadata.SpecialMessage;
             Text = text;
             Metadata = metadata;

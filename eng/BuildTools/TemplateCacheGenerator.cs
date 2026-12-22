@@ -5,6 +5,7 @@ namespace DotNetLab;
 [Generator(LanguageNames.CSharp)]
 public sealed class TemplateCacheGenerator : IIncrementalGenerator
 {
+    private const string metadataName = "DotNetLabTemplateSnapshot";
     private static readonly Func<AdditionalText, string> readFile = static (file) => file.GetText()!.ToString();
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -12,11 +13,18 @@ public sealed class TemplateCacheGenerator : IIncrementalGenerator
         const string jsonExtension = ".json";
         const string txtExtension = ".txt";
 
-        var txtFiles = context.AdditionalTextsProvider
+        var additionalFiles = context.AdditionalTextsProvider
+            .Combine(context.AnalyzerConfigOptionsProvider)
+            .Where(static t =>
+                t.Right.GetOptions(t.Left).TryGetValue($"build_metadata.AdditionalFiles.{metadataName}", out var value) &&
+                string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+            .Select(static (t, ct) => t.Left);
+
+        var txtFiles = additionalFiles
             .Where(static text => text.Path.EndsWith(txtExtension, StringComparison.OrdinalIgnoreCase))
             .Collect();
 
-        var jsonFiles = context.AdditionalTextsProvider
+        var jsonFiles = additionalFiles
             .Where(static text => text.Path.EndsWith(jsonExtension, StringComparison.OrdinalIgnoreCase));
 
         var snapshots = jsonFiles

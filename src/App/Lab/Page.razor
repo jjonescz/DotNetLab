@@ -262,7 +262,7 @@
                                               @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { ShowSymbols = v })"
                                               Items="Enum.GetValues<SymbolDisplayKinds>()"
                                               OptionText="getSymbolDisplayKindLabel"
-                                              OptionTitle="getSymbolDisplayKindLabel"
+                                              OptionTitle="getSymbolDisplayKindTitle"
                                               Width="max-content"
                                               AriaLabel="Symbols"
                                               AdditionalAttributes="@(new Dictionary<string, object>() { ["title"] = "Displays symbol nodes in the tree - look for `.GetSymbolInfo()` and `.GetDeclaredSymbol()` under syntax nodes" })">
@@ -275,6 +275,13 @@
                                     SymbolDisplayKinds.Internal => "Internal Symbols",
                                     SymbolDisplayKinds.Both => "All Symbols",
                                     _ => kind.ToString(),
+                                };
+
+                                static string getSymbolDisplayKindTitle(SymbolDisplayKinds kind) => kind switch
+                                {
+                                    SymbolDisplayKinds.Public => "Public (Roslyn API) Symbols",
+                                    SymbolDisplayKinds.Internal => "Internal (to Roslyn) Symbols",
+                                    _ => getSymbolDisplayKindLabel(kind),
                                 };
 
                                 <FluentCheckbox @bind-Value:get="savedState.ShowOperations"
@@ -304,12 +311,67 @@
                             break;
                         case "il":
                             {
-                                <FluentCheckbox @bind-Value:get="savedState.DecodeCustomAttributeBlobs"
-                                                @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { DecodeCustomAttributeBlobs = v })"
-                                                Label="Decode custom attribute blobs" />
-                                <FluentCheckbox @bind-Value:get="savedState.ShowSequencePoints"
-                                                @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { ShowSequencePoints = v })"
-                                                Label="Sequence points" />
+                                <FluentSelect @bind-SelectedOption:get="savedState.IlDisassembler"
+                                              @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { IlDisassembler = v })"
+                                              Items="Enum.GetValues<IlDisassembler>()"
+                                              OptionText="getIlDisassemblerLabel"
+                                              OptionTitle="getIlDisassemblerTitle"
+                                              Width="max-content"
+                                              AriaLabel="Disassembler"
+                                              AdditionalAttributes="@(new Dictionary<string, object>() { ["title"] = "Disassembler tool to use" })">
+                                </FluentSelect>
+
+                                static string getIlDisassemblerLabel(IlDisassembler ilDisassembler) => ilDisassembler switch
+                                {
+                                    IlDisassembler.IlSpy => "ILSpy",
+                                    IlDisassembler.IlDasm => "ILDAsm",
+                                    _ => ilDisassembler.ToString(),
+                                };
+
+                                static string getIlDisassemblerTitle(IlDisassembler ilDisassembler) => ilDisassembler switch
+                                {
+                                    IlDisassembler.IlSpy => "ILSpy (reflection)",
+                                    IlDisassembler.IlDasm => "ILDAsm (native tool)",
+                                    _ => ilDisassembler.ToString(),
+                                };
+
+                                @if (savedState.IlDisassembler == IlDisassembler.IlDasm)
+                                {
+                                    <FluentSelect @bind-SelectedOption:get="savedState.IlDasmCustomAttributeMode"
+                                                  @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { IlDasmCustomAttributeMode = v })"
+                                                  Items="Enum.GetValues<IlDasmCustomAttributeMode>()"
+                                                  OptionText="getIlDasmCustomAttributeModeLabel"
+                                                  OptionTitle="getIlDasmCustomAttributeModeTitle"
+                                                  Width="max-content"
+                                                  AriaLabel="Custom attributes">
+                                    </FluentSelect>
+
+                                    static string getIlDasmCustomAttributeModeLabel(IlDasmCustomAttributeMode mode) => mode switch
+                                    {
+                                        IlDasmCustomAttributeMode.Binary => "Custom attributes: binary",
+                                        IlDasmCustomAttributeMode.Verbal => "Custom attributes: decoded",
+                                        IlDasmCustomAttributeMode.Hidden => "Custom attributes: hidden",
+                                        _ => mode.ToString(),
+                                    };
+
+                                    static string getIlDasmCustomAttributeModeTitle(IlDasmCustomAttributeMode mode) => mode switch
+                                    {
+                                        IlDasmCustomAttributeMode.Binary => "Default binary custom attribute blobs",
+                                        IlDasmCustomAttributeMode.Verbal => "Decode custom attribute blobs (/caverbal)",
+                                        IlDasmCustomAttributeMode.Hidden => "Suppress custom attributes (/noca)",
+                                        _ => mode.ToString(),
+                                    };
+                                }
+                                else if (savedState.IlDisassembler == IlDisassembler.IlSpy)
+                                {
+                                    <FluentCheckbox @bind-Value:get="savedState.DecodeCustomAttributeBlobs"
+                                                    @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { DecodeCustomAttributeBlobs = v })"
+                                                    Label="Decode custom attribute blobs" />
+                                    <FluentCheckbox @bind-Value:get="savedState.ShowSequencePoints"
+                                                    @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { ShowSequencePoints = v })"
+                                                    Label="Sequence points"
+                                                    Title="To show sequence points, '#:property DebugType=portable' is needed" />
+                                }
                                 <FluentCheckbox @bind-Value:get="savedState.FullIl"
                                                 @bind-Value:set="(v) => ChangePreferencesAsync((s) => s with { FullIl = v })"
                                                 Label="Full IL" />
@@ -372,6 +434,7 @@
     private readonly AsyncLock inputsLock = new();
 
     private readonly Lazy<Task<IJSObjectReference>> moduleTask;
+    private readonly Lazy<Task<IJSObjectReference>> vimModuleTask;
     private readonly TaskCompletionSource editorInitialized = new();
     private readonly List<Input> inputs = new();
     private readonly Dictionary<string, EditorState> outputStates = new();
@@ -542,6 +605,8 @@
     {
         moduleTask = new(() => JSRuntime.InvokeAsync<IJSObjectReference>(
             "import", "./_content/DotNetLab.App/Lab/Page.razor.js").AsTask());
+        vimModuleTask = new(() => JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import", "./_content/DotNetLab.App/js/bundle/jslib.js").AsTask());
     }
 
     protected override async Task OnInitializedAsync()
@@ -662,6 +727,15 @@
             catch (JSDisconnectedException) { }
         }
 
+        if (vimModuleTask.IsValueCreated)
+        {
+            try
+            {
+                await (await vimModuleTask.Value).DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+
         dotNetObjectReference?.Dispose();
 
         inputsLock.Dispose();
@@ -711,7 +785,8 @@
     {
         if (SettingsService.UseVim)
         {
-            vimDisposable ??= await JSRuntime.InvokeAsync<IJSObjectReference>("jslib.EnableVimMode", inputEditor.Id, "vim-status");
+            vimDisposable ??= await (await vimModuleTask.Value).InvokeAsync<IJSObjectReference>(
+                "EnableVimMode", inputEditor.Id, "vim-status");
             await inputEditor.Layout();
         }
         else if (vimDisposable is not null)
@@ -1608,7 +1683,7 @@
             }
             catch (Exception ex)
             {
-                string error = ex is WorkerException w ? w.Failure.FullString : ex.ToString();
+                string error = ex is DotNetLabException e ? e.Message : ex.ToFullString();
                 result = new() { Text = error, Metadata = CompiledFileOutputMetadata.SpecialMessage };
                 success = false;
             }

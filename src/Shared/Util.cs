@@ -43,6 +43,35 @@ public static partial class Util
         };
     }
 
+    extension(Directory)
+    {
+        public static IDisposable CreateDisposableTempSubdirectory(string prefix, out DirectoryInfo dir)
+        {
+            dir = Directory.CreateTempSubdirectory(prefix);
+            return IDisposable.Create(dir, static (dir) => dir.Delete(recursive: true));
+        }
+    }
+
+    extension(Exception ex)
+    {
+        /// <summary>
+        /// Like <see cref="Exception.ToString"/> but includes the stack trace even for
+        /// <see cref="System.Runtime.InteropServices.JavaScript.JSException"/>
+        /// whose <c>ToString</c> returns only the message.
+        /// </summary>
+        public string ToFullString()
+        {
+            if (OperatingSystem.IsBrowser() &&
+                ex is System.Runtime.InteropServices.JavaScript.JSException &&
+                ex.StackTrace is { } stackTrace)
+            {
+                return $"{ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{stackTrace}";
+            }
+
+            return ex.ToString();
+        }
+    }
+
     extension(Guid)
     {
         public static Guid TupleElementNames => tupleElementNames ??= new("ED9FDF71-8879-4747-8ED3-FE5EDE3CE710");
@@ -93,6 +122,14 @@ public static partial class Util
             {
                 dictionary[item.Key] = item.Value;
             }
+        }
+    }
+
+    extension(IDisposable)
+    {
+        public static IDisposable Create<T>(T arg, Action<T> dispose)
+        {
+            return new Disposable<T>(arg, dispose);
         }
     }
 
@@ -725,5 +762,13 @@ public readonly ref struct BrotliDecompressor(ReadOnlySpan<byte> compressed)
         Debug.Assert(bytesWritten == BufferLength);
 
         return buffer[..bytesWritten];
+    }
+}
+
+public class Disposable<T>(T arg, Action<T> dispose) : IDisposable
+{
+    public void Dispose()
+    {
+        dispose(arg);
     }
 }

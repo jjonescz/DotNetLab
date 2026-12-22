@@ -8,9 +8,9 @@ using System.Text.Json.Serialization;
 
 Console.WriteLine("Worker started.");
 
-if (args.Length != 2)
+if (args.Length < 2)
 {
-    Console.WriteLine($"Expected 2 args, got {args.Length}.");
+    Console.WriteLine($"Expected at least 2 args, got {args.Length}.");
     return;
 }
 
@@ -20,6 +20,8 @@ var services = WorkerServices.Create(
     configureServices: (services) =>
     {
         services.AddScoped<IFileSystem, WebFileSystem>();
+        services.AddSingleton(WebCommandExecutorOptions.FromWorkerArguments(args[2..]));
+        services.AddScoped<ICommandExecutor, WebCommandExecutor>();
         services.AddScoped<Func<DotNetBootConfig?>>(static _ => static () =>
         {
             string json = WorkerInterop.GetDotNetConfig();

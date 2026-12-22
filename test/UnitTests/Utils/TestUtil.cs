@@ -82,6 +82,7 @@ internal static class TestUtil
                         logger.LogInformation("Compiling {Slug}", slug);
                     };
                 });
+                services.AddScoped<ICommandExecutor, DefaultCommandExecutor>();
                 configureServices?.Invoke(services);
             }
         }

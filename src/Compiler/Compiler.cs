@@ -25,6 +25,7 @@ public sealed class Compiler(
     IServiceProvider services,
     ILogger<Compiler> logger,
     ILoggerFactory loggerFactory,
+    IlDasmDisassembler ilDasmDisassembler,
     CompilerConfiguration compilerSelection)
     : ICompiler
 {
@@ -467,7 +468,9 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
-                        return new(getIl(peFile));
+#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
+                        return new(getIlAsync(peFile));
+#pragma warning restore CA2025
                     },
                 },
                 new()
@@ -958,24 +961,37 @@ public sealed class Compiler(
             {
 #pragma warning disable CA2000 // Dispose objects before losing scope - ownership transferred to PeFileWithPdbStream
                 return getEmitStreams(compilation, emitOptions, out diagnostics) is { } emitStreams
-                    ? new(exception: null, new(compilation.AssemblyName ?? "", emitStreams.PeStream), emitStreams.PdbStream)
+                    ? new(exception: null, emitStreams.PeStream, new(compilation.AssemblyName ?? "", emitStreams.PeStream), emitStreams.PdbStream)
                     : null;
 #pragma warning restore CA2000
             }
             catch (Exception ex)
             {
                 diagnostics = [];
-                return new PeFileWithPdbStream(ExceptionDispatchInfo.Capture(ex), null, null);
+                return new PeFileWithPdbStream(ExceptionDispatchInfo.Capture(ex), null, null, null);
             }
         }
 
-        string getIl(PeFileWithPdbStream? peFile)
+        async Task<string> getIlAsync(PeFileWithPdbStream? peFile)
         {
             if (peFile is null)
             {
                 return "";
             }
 
+            return compilationInput.Preferences.IlDisassembler switch
+            {
+                IlDisassembler.IlSpy => getIlSpyIl(peFile),
+                IlDisassembler.IlDasm => await ilDasmDisassembler.DisassembleAsync(
+                    peFile.PeStream,
+                    fullIl: compilationInput.Preferences.FullIl,
+                    compilationInput.Preferences.IlDasmCustomAttributeMode),
+                _ => throw new NotSupportedException($"Unrecognized IL disassembler: {compilationInput.Preferences.IlDisassembler}"),
+            };
+        }
+
+        string getIlSpyIl(PeFileWithPdbStream peFile)
+        {
             var output = new ICSharpCode.Decompiler.PlainTextOutput() { IndentationString = "    " };
             var disassembler = new ICSharpCode.Decompiler.Disassembler.ReflectionDisassembler(output, cancellationToken: default)
             {
@@ -990,6 +1006,9 @@ public sealed class Compiler(
             if (compilationInput.Preferences.FullIl)
             {
                 disassembler.WriteAssemblyHeader(peFile.PeFile);
+                output.WriteLine();
+
+                disassembler.WriteModuleHeader(peFile.PeFile);
                 output.WriteLine();
             }
 
@@ -1571,8 +1590,17 @@ internal sealed class DebugInfoProvider : ICSharpCode.Decompiler.DebugInfo.IDebu
 /// This can throw an exception lazily to prevent the whole compilation from failing
 /// which allows inspecting stuff that doesn't depend on the compilation like syntax trees.
 /// </summary>
-internal sealed class PeFileWithPdbStream(ExceptionDispatchInfo? exception, ICSharpCode.Decompiler.Metadata.PEFile? peFile, MemoryStream? pdbStream) : IDisposable
+internal sealed class PeFileWithPdbStream(ExceptionDispatchInfo? exception, MemoryStream? peStream, ICSharpCode.Decompiler.Metadata.PEFile? peFile, MemoryStream? pdbStream) : IDisposable
 {
+    public MemoryStream PeStream
+    {
+        get
+        {
+            exception?.Throw();
+            return peStream!;
+        }
+    }
+
     public ICSharpCode.Decompiler.Metadata.PEFile PeFile
     {
         get
@@ -1647,7 +1675,7 @@ internal static class Result
     {
         return result.TryGetValueOrException(out var value, out var exception)
             ? value
-            : exception.SourceException.ToString();
+            : exception.SourceException.ToFullString();
     }
 }
 

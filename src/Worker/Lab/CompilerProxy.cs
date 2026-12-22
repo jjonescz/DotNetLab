@@ -85,7 +85,7 @@ internal sealed class CompilerProxy(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to compile.");
-            return CompiledAssembly.Fail(ex.ToString());
+            return CompiledAssembly.Fail(ex.ToFullString());
         }
     }
 

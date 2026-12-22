@@ -30,12 +30,20 @@
       </div>
     </IndexHtmlLoadingInfoFooter>
     <WasmEmitTypeScriptDefinitions>true</WasmEmitTypeScriptDefinitions>
+
+    <!-- Show full exception messages. -->
+    <UseSystemResourceKeys Condition="'$(Configuration)' == 'Debug'">false</UseSystemResourceKeys>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" PrivateAssets="all" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <!-- ildasm runs inside an emulated Linux VM, not on the browser's platform. -->
+    <IlDasmRuntimeIdentifier>linux-musl-arm64</IlDasmRuntimeIdentifier>
+  </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\App\App.csproj" />
@@ -48,5 +56,24 @@
 
   <Import Project="..\..\eng\AppEntryPoint.targets" />
   <Import Project="..\..\eng\CompressedWasmPublish.targets" />
+
+  <ItemGroup>
+    <Content Update="$(IlDasmPath)" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />
+  </ItemGroup>
+
+  <Target Name="AddBundledFileSizes"
+          BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="ResolvePackageAssets">
+    <Error Condition="!Exists('$(IlDasmPath)')" Text="Bundled file not found: '$(IlDasmPath)'." />
+    <ItemGroup>
+      <AssemblyMetadata Include="BundledFileSize.ildasm"
+                        Value="$([System.IO.File]::ReadAllBytes('$(IlDasmPath)').Length)" />
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup>
+    <NpmWorkspace>dnlab-wasm</NpmWorkspace>
+  </PropertyGroup>
+  <Import Project="..\..\eng\NpmBuild.targets" />
 
 </Project>

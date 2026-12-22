@@ -1,0 +1,53 @@
+<Project>
+
+  <ItemGroup>
+    <NpmInput Include="Npm\**" Exclude="Npm\node_modules\**" />
+    <NpmInput Include="$(MSBuildThisFileFullPath)" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package-lock.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\App\Npm\package.json" />
+    <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\WebAssembly\Npm\package.json" />
+    <Content Remove="Npm\**;wwwroot\js\bundle\**" />
+    <None Remove="Npm\**;wwwroot\js\bundle\**" />
+  </ItemGroup>
+
+  <!--
+    Hot Reload ignores changes to npm inputs, so pass them to RestartOnChangeGenerator,
+    which turns such changes into a rude edit, making dotnet-watch rebuild (including the npm bundle) and restart.
+  -->
+  <ItemGroup Condition="'$(DotNetLabWatchBuild)' == 'true'">
+    <AdditionalFiles Include="@(NpmInput->'%(FullPath)')" DotNetLabRestartOnChange="true" />
+    <AdditionalFiles Include="@(NpmWorkspaceInput->'%(FullPath)')" Exclude="@(NpmInput->'%(FullPath)')" DotNetLabRestartOnChange="true" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="DotNetLabRestartOnChange" />
+  </ItemGroup>
+
+  <Target Name="NpmInstall"
+          Inputs="@(NpmWorkspaceInput)"
+          Outputs="$(MSBuildThisFileDirectory)..\node_modules\.package-lock.json">
+    <Exec Command="npm ci" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+  </Target>
+
+  <!-- ResolveProjectStaticWebAssets runs after project references, serializing the shared workspace install. -->
+  <Target Name="NpmBuild" BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="NpmInstall"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(NpmInput);@(NpmWorkspaceInput)"
+          Outputs="$(IntermediateOutputPath)npm-build.stamp;wwwroot\js\bundle\jslib.js">
+    <Exec Command="npm run build --workspace=$(NpmWorkspace)" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Touch Files="$(IntermediateOutputPath)npm-build.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="IncludeNpmBundle" BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="NpmBuild">
+    <ItemGroup>
+      <_NpmBundleOutput Include="wwwroot\js\bundle\**\*" />
+      <Content Remove="@(_NpmBundleOutput)" />
+      <None Remove="@(_NpmBundleOutput)" />
+      <Content Include="@(_NpmBundleOutput)" />
+      <FileWrites Include="@(_NpmBundleOutput)" />
+      <FileWrites Include="$(IntermediateOutputPath)npm-build.stamp" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,13 +1,6 @@
-﻿// Avoid hot reload crashing due some browser APIs missing in web workers.
-globalThis.document = {
-    baseUri: '',
-    querySelector: () => null,
-};
-globalThis.window = globalThis;
+﻿import './compressed-fetch.js';
 
-import './compressed-fetch.js';
-
-/** @type {import('./dotnet').ModuleAPI} */
+/** @type {import('../../WebAssembly/wwwroot/dotnet').ModuleAPI} */
 import { dotnet as dn } from '../../_framework/dotnet.js';
 import * as interop from './interop.js';
 import * as FileSystem from '../../js/FileSystem.js';
@@ -15,7 +8,7 @@ import * as FileSystem from '../../js/FileSystem.js';
 // Extract arguments from URL of the script.
 const args = [...new URLSearchParams(self.location.search).entries()].filter(([k, _]) => k === 'arg').map(([_, v]) => v);
 
-/** @type {import('./dotnet').DotnetHostBuilder} */
+/** @type {import('../../WebAssembly/wwwroot/dotnet').DotnetHostBuilder} */
 const dotnet = dn;
 
 const instance = await dotnet

@@ -22,11 +22,13 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- Reuse the generator DLL during watch builds because the compiler host may have it locked. -->
+  <!-- Reuse an up-to-date generator DLL during watch builds because the compiler host may have it locked. -->
   <Target Name="BuildForWatch"
           DependsOnTargets="GetTargetPath"
+          Inputs="$(MSBuildProjectFullPath);$(MSBuildAllProjects);$(ProjectAssetsFile);@(Compile)"
+          Outputs="$(TargetPath)"
           Returns="@(TargetPathWithTargetPlatformMoniker)">
-    <CallTarget Targets="Build" Condition="!Exists('$(TargetPath)')" />
+    <CallTarget Targets="Build" />
   </Target>
 
 </Project>
