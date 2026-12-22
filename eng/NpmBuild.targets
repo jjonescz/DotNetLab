@@ -7,8 +7,8 @@
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\package-lock.json" />
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\App\Npm\package.json" />
     <NpmWorkspaceInput Include="$(MSBuildThisFileDirectory)..\src\WebAssembly\Npm\package.json" />
-    <Content Remove="Npm\**" />
-    <None Remove="Npm\**" />
+    <Content Remove="Npm\**;wwwroot\js\bundle\**" />
+    <None Remove="Npm\**;wwwroot\js\bundle\**" />
   </ItemGroup>
 
   <!--
