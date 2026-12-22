@@ -32,7 +32,7 @@ jobs:
 
           foreach ($app in $apps) {
             Write-Host "Building $app"
-            dotnet build $app -p:TreatWarningsAsErrors=true -bl:$app.binlog
+            dotnet build $app -p:TreatWarningsAsErrors=true "-bl:$(Split-Path -Path $app -Leaf).binlog"
             if ($LASTEXITCODE -ne 0) {
               throw "Building $app failed."
             }
