@@ -2,7 +2,6 @@
 
 #:property PublishAot=false
 
-using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;

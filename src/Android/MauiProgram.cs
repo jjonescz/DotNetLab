@@ -1,5 +1,7 @@
 using DotNetLab.Lab;
+#if DEBUG
 using Microsoft.Extensions.Logging;
+#endif
 
 namespace DotNetLab;
 
