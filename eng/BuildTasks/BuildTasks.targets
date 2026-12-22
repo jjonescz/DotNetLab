@@ -1,0 +1,28 @@
+<Project>
+
+  <PropertyGroup>
+    <DotNetLabBuildTasksOutput>$(ArtifactsPath)\bin\BuildTasks\$(Configuration.ToLowerInvariant())\DotNetLab.BuildTasks.dll</DotNetLabBuildTasksOutput>
+    <!-- Reused MSBuild nodes can lock task assemblies for the lifetime of the process. -->
+    <DotNetLabBuildTasksAssembly Condition="'$(DotNetLabBuildTasksAssembly)' == ''">$(ArtifactsPath)\obj\BuildTasks\$(MSBuildProjectName)\$([System.Guid]::NewGuid())\DotNetLab.BuildTasks.dll</DotNetLabBuildTasksAssembly>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)BuildTasks.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <UsingTask TaskName="DotNetLab.DownloadAlpinePackageFiles"
+             AssemblyFile="$(DotNetLabBuildTasksAssembly)"
+             TaskFactory="TaskHostFactory" />
+
+  <Target Name="PrepareDotNetLabBuildTasks"
+          DependsOnTargets="ResolveProjectReferences">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotNetLabBuildTasksAssembly)'))" />
+    <Copy SourceFiles="$(DotNetLabBuildTasksOutput)"
+          DestinationFiles="$(DotNetLabBuildTasksAssembly)"
+          UseHardlinksIfPossible="false" />
+    <ItemGroup>
+      <FileWrites Include="$(DotNetLabBuildTasksAssembly)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
