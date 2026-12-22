@@ -29,7 +29,9 @@ internal static class RefAssemblyMetadata
             }
             else if (assembly.DocumentationResourceName is { } resourceName)
             {
-                documentation = new ManifestResourceDocumentationProvider(resourceName);
+                documentation = new ManifestResourceDocumentationProvider(
+                    resourceName,
+                    assembly.DocumentationResourceAssembly);
             }
             else if (assembly.DocumentationLoader is { } loader)
             {

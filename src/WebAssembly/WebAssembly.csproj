@@ -2,10 +2,12 @@
 
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BlazorEnableCompression>false</BlazorEnableCompression>
+    <CompressionEnabled>false</CompressionEnabled>
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
     <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
     <IndexHtmlScriptPath>_framework/blazor.webassembly.js</IndexHtmlScriptPath>
-    <IndexHtmlHead><link href="manifest.webmanifest?v=2" rel="manifest" /><script src="_content/DotNetLab.WorkerWebAssembly/compressed-fetch.js"></script></IndexHtmlHead>
+    <IndexHtmlHead><link href="manifest.webmanifest?v=2" rel="manifest" /></IndexHtmlHead>
     <IndexHtmlScripts><script>navigator.serviceWorker.register('service-worker.js');</script></IndexHtmlScripts>
     <!-- Microsoft Store SVG source: https://upload.wikimedia.org/wikipedia/commons/a/a7/Microsoft_Store.svg -->
     <!-- Google Play SVG source: https://upload.wikimedia.org/wikipedia/commons/2/2f/Google_Play_2022_icon.svg -->
@@ -55,7 +57,6 @@
   </ItemGroup>
 
   <Import Project="..\..\eng\AppEntryPoint.targets" />
-  <Import Project="..\..\eng\CompressedWasmPublish.targets" />
 
   <ItemGroup>
     <Content Update="$(IlDasmPath)" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />

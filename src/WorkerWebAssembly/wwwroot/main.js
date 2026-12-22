@@ -1,5 +1,3 @@
-﻿import './compressed-fetch.js';
-
 /** @type {import('../../WebAssembly/wwwroot/dotnet').ModuleAPI} */
 import { dotnet as dn } from '../../_framework/dotnet.js';
 import * as interop from './interop.js';

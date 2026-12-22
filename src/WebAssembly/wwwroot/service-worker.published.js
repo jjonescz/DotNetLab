@@ -30,16 +30,7 @@ async function onInstall() {
     const assetsRequests = self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
         .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
-        .map(asset => {
-            if (asset.url.endsWith('.wasm')) {
-                return new Request(asset.url + '.gz', {
-                    integrity: `${asset.compressedHash} ${asset.hash}`,
-                    cache: 'no-cache',
-                });
-            }
-
-            return new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' });
-        });
+        .map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' }));
     assetsRequests.push(new Request('service-worker-assets.js', { cache: 'no-cache' }));
     const cache = await caches.open(cacheName);
     await cache.addAll(assetsRequests);
@@ -53,14 +44,10 @@ async function onInstall() {
         const response = await cache.match(request);
         const clonedResponse = response.clone();
         const responseData = await clonedResponse.arrayBuffer();
-        const contentEncoding = clonedResponse.headers.get('content-encoding')?.toLowerCase();
-        const decodedWasm = request.url.endsWith('.wasm.gz') &&
-            contentEncoding?.split(',').some(value => value.trim() === 'gzip');
         const cleanedResponse = new Response(responseData, {
             headers: {
                 'content-type': clonedResponse.headers.get('content-type') ?? '',
                 'content-length': responseData.byteLength.toString(),
-                ...(decodedWasm ? { 'x-dotnetlab-wasm-encoding': 'identity' } : {}),
             },
         });
         await cache.put(request, cleanedResponse);

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(NetCoreVersion)]" />
+    <PackageDownload Include="Microsoft.AspNetCore.App.Ref" Version="[$(AspNetCoreVersion)]" />
+  </ItemGroup>
+
+  <Target Name="AddSystemDocumentationResources" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_RefDocumentationToEmbed Include="$(NuGetPackageRoot)\microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\System*.xml"
+        Exclude="$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\System.Runtime*.xml" />
+      <_RefDocumentationToEmbed Include="$(NuGetPackageRoot)\microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\System*.xml"
+        Exclude="$(NuGetPackageRoot)microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\System.Runtime*.xml" />
+      <_RefDocumentationToEmbed Remove="@(_RefDocumentationToEmbed)"
+        Condition="$([System.String]::Copy('%(Identity)').Contains('microsoft.aspnetcore.app.ref')) and
+                   (Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll') or
+                    !Exists('$(NuGetPackageRoot)microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll'))" />
+      <_RefDocumentationToEmbed Remove="@(_RefDocumentationToEmbed)"
+        Condition="$([System.String]::Copy('%(Identity)').Contains('microsoft.netcore.app.ref')) and
+                   !Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll')" />
+      <EmbeddedResource
+        Include="@(_RefDocumentationToEmbed)"
+        WithCulture="false"
+        LogicalName="doc:%(FileName)"
+        Link="RefDocs/%(FileName)%(Extension)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

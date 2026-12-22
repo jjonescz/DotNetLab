@@ -1858,6 +1858,16 @@ public sealed class LanguageServiceTests
         var consoleReference = RefAssemblies.All.Single(static a => a.Name == "System.Console");
         consoleReference.Documentation.IsDefault.Should().BeTrue();
         consoleReference.DocumentationResourceName.Should().Be("doc:System.Console");
+        Assert.AreSame(typeof(SharedSystemDocumentation).Assembly, consoleReference.DocumentationResourceAssembly);
+        Assert.AreSame(
+            typeof(SharedSystemDocumentation).Assembly,
+            RefAssemblies.All.Single(static a => a.Name == "System.Diagnostics.EventLog").DocumentationResourceAssembly);
+        Assert.AreSame(
+            typeof(SharedMicrosoftDocumentation).Assembly,
+            RefAssemblies.All.Single(static a => a.Name == "Microsoft.CSharp").DocumentationResourceAssembly);
+        Assert.AreSame(
+            typeof(SharedMicrosoftDocumentation).Assembly,
+            RefAssemblies.All.Single(static a => a.Name == "Microsoft.VisualBasic.Core").DocumentationResourceAssembly);
 
         var services = WorkerServices.CreateTest(TestContext);
         var compiler = services.GetRequiredService<CompilerProxy>();

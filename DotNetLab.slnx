@@ -20,6 +20,9 @@
     <Project Path="src/RoslynWorkspaceAccess/RoslynWorkspaceAccess.csproj" />
     <Project Path="src/Server/Server.csproj" />
     <Project Path="src/Shared/Shared.csproj" />
+    <Project Path="src/SharedMicrosoftDocumentation/SharedMicrosoftDocumentation.csproj" />
+    <Project Path="src/SharedRuntimeDocumentation/SharedRuntimeDocumentation.csproj" />
+    <Project Path="src/SharedSystemDocumentation/SharedSystemDocumentation.csproj" />
     <Project Path="src/WebAssembly/WebAssembly.csproj" />
     <Project Path="src/Worker/Worker.csproj" />
     <Project Path="src/WorkerApi/WorkerApi.csproj" />
