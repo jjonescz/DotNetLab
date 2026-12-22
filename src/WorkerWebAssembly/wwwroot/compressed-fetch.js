@@ -1,4 +1,4 @@
-// Cloudflare Pages hosts the precompressed files but does not negotiate them for Blazor.
+// Cloudflare Pages hosts the precompressed WASM files but does not negotiate them.
 const originalFetch = globalThis.fetch;
 const compressedIntegrityByHash = loadCompressedIntegrity();
 
@@ -8,7 +8,6 @@ globalThis.fetch = async function (input, init) {
 
     if (request.method !== 'GET' ||
         url.origin !== globalThis.location?.origin ||
-        !url.pathname.startsWith('/_framework/') ||
         !url.pathname.endsWith('.wasm')) {
         return originalFetch(request);
     }
