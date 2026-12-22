@@ -17,7 +17,9 @@
 
     <!-- Watch can pass an empty global RuntimeIdentifier to its no-build launch after selecting a device. -->
     <RuntimeIdentifiers Condition="'$(DotNetLabWatchBuild)' == 'true' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifiers>
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifier>
+    <!-- CI validates the production ABI; local builds default to the x64 emulator. -->
+    <RuntimeIdentifier Condition="'$(CI)' == '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(CI)' != '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>
   
     <PublishAot>false</PublishAot>
     <PublishReadyToRun>false</PublishReadyToRun>
