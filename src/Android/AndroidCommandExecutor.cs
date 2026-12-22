@@ -1,3 +1,5 @@
+using Dalvik.SystemInterop;
+
 namespace DotNetLab;
 
 /// <summary>
@@ -20,22 +22,17 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
         ("libstdc++.so.6", "libstdcxx.so"),
     ];
 
-    private static readonly Lazy<(string NativeLibraryDir, string LibraryPath)> environment = new(CreateEnvironment);
+    private static readonly Lazy<(string LoaderPath, string LibraryPath)> environment = new(CreateEnvironment);
 
     private readonly DefaultCommandExecutor inner = new();
 
     public ICommandExecution Begin() => new Execution(inner.Begin());
 
-    private static (string NativeLibraryDir, string LibraryPath) CreateEnvironment()
+    private static (string LoaderPath, string LibraryPath) CreateEnvironment()
     {
         var context = Android.App.Application.Context;
-        var nativeLibraryDir = context.ApplicationInfo?.NativeLibraryDir
-            ?? throw new InvalidOperationException("Native library directory is not available.");
-
-        if (!File.Exists(Path.Join(nativeLibraryDir, LoaderFileName)))
-        {
-            throw new PlatformNotSupportedException($"Native tools are not available for this device's architecture ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}).");
-        }
+        var loaderPath = FindNativeLibrary(context, LoaderFileName)
+            ?? throw new PlatformNotSupportedException($"Native tools are not available for this device's architecture ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}).");
 
         // The code cache is cleared on app updates, which also change the native library directory.
         var libraryPath = Path.Join(context.CodeCacheDir!.AbsolutePath, "musl-lib");
@@ -43,7 +40,8 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
         foreach (var (soname, fileName) in libraries)
         {
             var linkPath = Path.Join(libraryPath, soname);
-            var target = Path.Join(nativeLibraryDir, fileName);
+            var target = FindNativeLibrary(context, fileName)
+                ?? throw new FileNotFoundException($"Native library '{fileName}' is not bundled with the app.", fileName);
             if (new FileInfo(linkPath).LinkTarget != target)
             {
                 File.Delete(linkPath);
@@ -51,7 +49,36 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
             }
         }
 
-        return (nativeLibraryDir, libraryPath);
+        return (loaderPath, libraryPath);
+    }
+
+    private static string? FindNativeLibrary(Android.Content.Context context, string fileName)
+    {
+        if (context.ClassLoader is BaseDexClassLoader classLoader)
+        {
+            var libraryName = Path.GetFileNameWithoutExtension(fileName);
+            if (libraryName.StartsWith("lib", StringComparison.Ordinal))
+            {
+                libraryName = libraryName[3..];
+            }
+
+            if (classLoader.FindLibrary(libraryName) is { Length: > 0 } path &&
+                File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        if (context.ApplicationInfo?.NativeLibraryDir is { } nativeLibraryDir)
+        {
+            var path = Path.Join(nativeLibraryDir, fileName);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
     }
 
     private sealed class Execution(ICommandExecution inner) : ICommandExecution
@@ -69,15 +96,13 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
 
         public Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
         {
-            var (nativeLibraryDir, libraryPath) = environment.Value;
-            var executable = Path.Join(nativeLibraryDir, $"lib{fileName}.so");
-            if (!File.Exists(executable))
-            {
-                throw new FileNotFoundException($"Native tool '{fileName}' is not bundled with the app.", executable);
-            }
+            var (loaderPath, libraryPath) = environment.Value;
+            var executableFileName = $"lib{fileName}.so";
+            var executable = FindNativeLibrary(Android.App.Application.Context, executableFileName)
+                ?? throw new FileNotFoundException($"Native tool '{fileName}' is not bundled with the app.", executableFileName);
 
             return inner.RunAsync(
-                Path.Join(nativeLibraryDir, LoaderFileName),
+                loaderPath,
                 ["--library-path", libraryPath, executable, .. arguments ?? []]);
         }
     }
