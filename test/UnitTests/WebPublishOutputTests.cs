@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
@@ -23,37 +22,25 @@ public sealed class WebPublishOutputTests
         var assets = manifest["assets"]!.AsArray();
         Assert.ContainsSingle(assets.Where(static a => a!["url"]!.GetValue<string>() == "index.html"));
         Assert.IsTrue(File.Exists(Path.Join(webRoot, "index.html")));
-        Assert.IsEmpty(Directory.EnumerateFiles(webRoot, "*.wasm", SearchOption.AllDirectories),
-            "Raw WASM files should not be deployed.");
+        var publishedWasmFiles = Directory.EnumerateFiles(webRoot, "*.wasm", SearchOption.AllDirectories).ToArray();
+        Assert.IsNotEmpty(publishedWasmFiles, "Raw WASM files should be deployed for Cloudflare compression.");
+        var precompressedAssets = Directory.EnumerateFiles(webRoot, "*", SearchOption.AllDirectories)
+            .Where(path => (path.EndsWith(".gz", StringComparison.Ordinal) ||
+                           path.EndsWith(".br", StringComparison.Ordinal)) &&
+                           File.Exists(path[..^Path.GetExtension(path).Length]))
+            .ToArray();
+        Assert.IsEmpty(precompressedAssets, "Precompressed asset siblings should not be deployed.");
 
         var wasmAssets = assets.Where(static a => a!["url"]!.GetValue<string>().EndsWith(".wasm", StringComparison.Ordinal)).ToArray();
         Assert.IsNotEmpty(wasmAssets, "The manifest must contain WASM assets.");
         foreach (var asset in wasmAssets)
         {
             var url = asset!["url"]!.GetValue<string>();
-            var path = Path.Join(webRoot, url.Replace('/', Path.DirectorySeparatorChar) + ".gz");
-            Assert.IsTrue(File.Exists(path), $"Missing compressed asset '{url}.gz'.");
+            var path = Path.Join(webRoot, url.Replace('/', Path.DirectorySeparatorChar));
+            Assert.IsTrue(File.Exists(path), $"Missing WASM asset '{url}'.");
             using var file = File.OpenRead(path);
-            Assert.AreEqual(Hash(file), asset["compressedHash"]?.GetValue<string>(), $"Compressed hash for '{url}'.");
-            file.Position = 0;
-            using var decompressed = new GZipStream(file, CompressionMode.Decompress);
-            Assert.AreEqual(asset["hash"]!.GetValue<string>(), Hash(decompressed), $"Uncompressed hash for '{url}'.");
-        }
-
-        foreach (var extension in (ReadOnlySpan<string>)[".gz", ".br"])
-        {
-            var path = manifestPath + extension;
-            if (!File.Exists(path))
-            {
-                continue;
-            }
-
-            using var file = File.OpenRead(path);
-            using Stream decompressed = extension == ".gz"
-                ? new GZipStream(file, CompressionMode.Decompress)
-                : new BrotliStream(file, CompressionMode.Decompress);
-            using var reader = new StreamReader(decompressed);
-            Assert.AreEqual(content, reader.ReadToEnd(), $"Stale compressed manifest '{path}'.");
+            Assert.AreEqual(Hash(file), asset["hash"]!.GetValue<string>(), $"Hash for '{url}'.");
+            Assert.IsNull(asset["compressedHash"], $"Unexpected compressed hash for '{url}'.");
         }
 
         TestContext.WriteLine($"Validated {wasmAssets.Length} WASM assets in '{webRoot}'.");
