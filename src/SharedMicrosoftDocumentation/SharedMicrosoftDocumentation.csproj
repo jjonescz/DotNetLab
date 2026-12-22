@@ -7,11 +7,15 @@
 
   <Target Name="AddMicrosoftDocumentationResources" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
+      <_RefDocumentationToEmbed Include="$(NuGetPackageRoot)\microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\Microsoft*.xml" />
+      <_RefDocumentationToEmbed Remove="@(_RefDocumentationToEmbed)"
+        Condition="!Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll')" />
       <_RefDocumentationToEmbed Include="$(NuGetPackageRoot)\microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\*.xml"
         Exclude="$(NuGetPackageRoot)microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\System*.xml" />
       <_RefDocumentationToEmbed Remove="@(_RefDocumentationToEmbed)"
-        Condition="!Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll') and
-                   !Exists('$(NuGetPackageRoot)microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll')" />
+        Condition="$([System.String]::Copy('%(Identity)').Contains('microsoft.aspnetcore.app.ref')) and
+                   (Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(NetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll') or
+                    !Exists('$(NuGetPackageRoot)microsoft.aspnetcore.app.ref\$(AspNetCoreVersion)\ref\$(TargetFramework)\%(FileName).dll'))" />
       <EmbeddedResource
         Include="@(_RefDocumentationToEmbed)"
         WithCulture="false"
