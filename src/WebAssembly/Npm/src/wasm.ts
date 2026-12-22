@@ -68,30 +68,42 @@ function getOrCreateVm(): Promise<KernelInstance> {
 async function initVm(): Promise<KernelInstance> {
     // libs.tar.gz is built in build.mjs and contains musl + libgcc_s + libstdc++ from Alpine.
     const libsUrl = new URL(/* @vite-ignore */ './assets/libs.tar.gz', import.meta.url).href;
-    const [vm, response] = await Promise.all([
-        createKernel({ shm: true }),
-        fetch(libsUrl),
-    ]);
+    const kernelPromise = createKernel({ shm: true });
+    try {
+        const [vm, response] = await Promise.all([kernelPromise, fetch(libsUrl)]);
 
-    if (!response.ok || !response.body) {
-        throw new Error(`Failed to fetch '${libsUrl}': ${response.status} ${response.statusText}`);
+        if (!response.ok || !response.body) {
+            throw new Error(`Failed to fetch '${libsUrl}': ${response.status} ${response.statusText}`);
+        }
+
+        if (response.headers.get('content-type')?.startsWith('text/html')) {
+            throw new Error(`Failed to fetch '${libsUrl}': received HTML content`);
+        }
+
+        const contentEncoding = response.headers.get('content-encoding')?.toLowerCase();
+        const isDecompressed = contentEncoding?.split(',').some((v) => v.trim() === 'gzip');
+        const tarStream = isDecompressed
+            ? response.body
+            : response.body.pipeThrough(new DecompressionStream('gzip'));
+
+        await pipeToCommand(
+            vm,
+            tarStream,
+            'tar',
+            ['-xf', '-', '-C', '/'],
+            'Failed to unpack runtime libraries',
+        );
+
+        return vm;
+    } catch (error) {
+        try {
+            const vm = await kernelPromise;
+            await vm.stop();
+        } catch {
+            // Preserve the initialization error.
+        }
+        throw error;
     }
-
-    const contentEncoding = response.headers.get('content-encoding')?.toLowerCase();
-    const isDecompressed = contentEncoding?.split(',').some((v) => v.trim() === 'gzip');
-    const tarStream = isDecompressed
-        ? response.body
-        : response.body.pipeThrough(new DecompressionStream('gzip'));
-
-    await pipeToCommand(
-        vm,
-        tarStream,
-        'tar',
-        ['-xf', '-', '-C', '/'],
-        'Failed to unpack runtime libraries',
-    );
-
-    return vm;
 }
 
 function ensureFile(file: string, options: StageFileOptions = {}): Promise<string> {
