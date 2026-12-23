@@ -26,6 +26,7 @@
     <BuildInParallel>false</BuildInParallel>
     <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
     <AndroidLinkTool Condition="'$(Configuration)' == 'Release'">r8</AndroidLinkTool>
+    <AndroidBundleConfigurationFile>$(MSBuildThisFileDirectory)Platforms\Android\BundleConfig.json</AndroidBundleConfigurationFile>
 
     <IndexHtmlScriptPath>_framework/blazor.webview.js</IndexHtmlScriptPath>
     <IndexHtmlHead><link rel="stylesheet" href="css/android.css" /><script src="blazor-webview-android-bridge.js"></script><script src="android-clipboard.js"></script></IndexHtmlHead>
