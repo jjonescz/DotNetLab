@@ -38,6 +38,8 @@ public sealed class DefaultCommandExecution(
         var result = await Process.RunAndCaptureTextAsync(new ProcessStartInfo(fullPath, arguments ?? [])
         {
             WorkingDirectory = workDir.FullName,
+            UseShellExecute = false,
+            CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         });
