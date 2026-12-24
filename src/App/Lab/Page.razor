@@ -460,7 +460,7 @@
     /// The revision number when auto-recompile was triggered.
     /// </summary>
     private long? autoRecompileRevision;
-    private bool explicitCompileRequested;
+    private long? explicitCompileLoadId;
     private bool explicitCompileStoreInCache;
     private DateTimeOffset inputChanged;
     private long inputRevision;
@@ -1275,8 +1275,15 @@
         {
             if (compileNow)
             {
-                explicitCompileRequested = true;
-                explicitCompileStoreInCache |= storeInCache;
+                if (explicitCompileLoadId != inputLoadId)
+                {
+                    explicitCompileLoadId = inputLoadId;
+                    explicitCompileStoreInCache = storeInCache;
+                }
+                else
+                {
+                    explicitCompileStoreInCache |= storeInCache;
+                }
             }
 
             return;
@@ -1313,11 +1320,15 @@
                     }
                 }
 
-                if (explicitCompileRequested)
+                if (explicitCompileLoadId is { } requestedLoadId)
                 {
-                    compileRequested = true;
-                    storeInCache |= explicitCompileStoreInCache;
-                    explicitCompileRequested = false;
+                    if (requestedLoadId == inputLoadId)
+                    {
+                        compileRequested = true;
+                        storeInCache |= explicitCompileStoreInCache;
+                    }
+
+                    explicitCompileLoadId = null;
                     explicitCompileStoreInCache = false;
                 }
             }
