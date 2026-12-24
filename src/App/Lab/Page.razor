@@ -456,9 +456,15 @@
     private bool urlCopied;
     private bool canPasteUrlFromClipboard = true;
     private bool compilationInProgress;
+    /// <summary>
+    /// The revision number when auto-recompile was triggered.
+    /// </summary>
+    private long? autoRecompileRevision;
     private DateTimeOffset inputChanged;
     private long inputRevision;
-    // Unlike inputRevision, this changes only when replacing the loaded snippet.
+    /// <summary>
+    /// Unlike <see cref="inputRevision"/>, this changes only when replacing the loaded snippet.
+    /// </summary>
     private long inputLoadId;
     private bool outputLoading;
     private OutputDisclaimer outputDisclaimer;
@@ -473,6 +479,7 @@
     {
         public required CompilationInput Input { get; init; }
         public required CompiledAssembly Output { get; init; }
+        public required CompilerConfiguration CompilerConfiguration { get; init; }
         public CacheInfo? CacheInfo { get; init; }
         public required DateTimeOffset Start { get; init; }
         public required DateTimeOffset End { get; init; }
@@ -1260,19 +1267,60 @@
         }
     }
 
-    private async Task CompileAsync(bool storeInCache = true)
+    private async Task CompileAsync(bool storeInCache = true, bool compileNow = true)
     {
+        if (compilationInProgress)
+        {
+            return;
+        }
+
         compilationInProgress = true;
+        try
+        {
+            if (compileNow)
+            {
+                await CompileOnceAsync(storeInCache, expectedRevision: null);
+            }
 
+            // Check in a loop so changes made during compilation are reflected.
+            while (autoRecompileRevision is { } revision)
+            {
+                autoRecompileRevision = null;
+                if (revision == inputRevision &&
+                    compiled is { Input: var compiledInput, CompilerConfiguration: var compiledConfiguration } &&
+                    savedState.NeedsRecompileAfterPreferencesChange(compiledInput, compiledConfiguration))
+                {
+                    await CompileOnceAsync(storeInCache, revision);
+                }
+            }
+        }
+        finally
+        {
+            compilationInProgress = false;
+        }
+    }
+
+    private async Task CompileOnceAsync(bool storeInCache, long? expectedRevision)
+    {
         await RefreshAsync();
-
         await editorInitialized.Task;
 
+        if (expectedRevision is { } expected && expected != inputRevision)
+        {
+            return;
+        }
+
         var state = await SaveStateToUrlAsync();
+
+        if (expectedRevision is { } expectedAfterSave && expectedAfterSave != inputRevision)
+        {
+            return;
+        }
 
         // Compile.
         var startTime = DateTimeOffset.Now;
         var input = state.ToCompilationInput();
+        var compilerConfiguration = state.GetCompilerConfiguration();
         var revision = inputRevision;
         var loadId = inputLoadId;
         var languageServicesEnabled = LanguageServices.Enabled;
@@ -1283,7 +1331,6 @@
         var output = await Worker.CompileAsync(input, languageServicesEnabled: languageServicesEnabled, inputLoadId: loadId);
         if (loadId != inputLoadId)
         {
-            compilationInProgress = false;
             return;
         }
         if (!languageServicesEnabled && LanguageServices.Enabled && revision == inputRevision)
@@ -1295,6 +1342,7 @@
         CompiledAssembly? cachedOutput;
         CacheInfo? cacheInfo;
         if (compiled is { Input: var existingInput, CachedOutput: null, CacheInfo: { } existingCacheInfo, Output: var existingOutput } &&
+            compiled.CompilerConfiguration == compilerConfiguration &&
             Equals(existingInput, input))
         {
             cachedOutput = existingOutput;
@@ -1310,6 +1358,7 @@
         {
             Input = input,
             Output = output,
+            CompilerConfiguration = compilerConfiguration,
             CachedOutput = cachedOutput,
             CacheInfo = cacheInfo,
             Start = startTime,
@@ -1318,8 +1367,6 @@
         };
 
         await DisplaySquigglesAsync();
-
-        compilationInProgress = false;
 
         var mode = storeInCache
             ? OutputActionMode.Always
@@ -1803,6 +1850,7 @@
         {
             Input = input,
             Output = output,
+            CompilerConfiguration = state.GetCompilerConfiguration(),
             CacheInfo = info,
             Start = timestamp,
             End = timestamp,
@@ -1925,10 +1973,22 @@
         return ScreenInfo.IsNarrowScreen ? Orientation.Vertical : Orientation.Horizontal;
     }
 
-    private Task ChangePreferencesAsync(Func<SavedState, SavedState> updater)
+    private async Task ChangePreferencesAsync(Func<SavedState, SavedState> updater)
     {
         MarkInputChanged();
-        return SaveStateToUrlAsync(updater, savePreferences: true);
+        var state = await SaveStateToUrlAsync(updater, savePreferences: true);
+        var revision = inputRevision;
+
+        if (compilationInProgress)
+        {
+            autoRecompileRevision = revision;
+        }
+        else if (compiled is { Input: var compiledInput, CompilerConfiguration: var compiledConfiguration } &&
+            state.NeedsRecompileAfterPreferencesChange(compiledInput, compiledConfiguration))
+        {
+            autoRecompileRevision = revision;
+            await CompileAsync(storeInCache: true, compileNow: false);
+        }
     }
 
     public void OnSettingsInputChanged()
