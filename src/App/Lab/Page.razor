@@ -1283,7 +1283,7 @@
         }
 
         compilationInProgress = true;
-        bool didCompile = false;
+        long? completedLoadId = null;
         try
         {
             bool compileRequested = compileNow;
@@ -1292,7 +1292,10 @@
                 if (compileRequested)
                 {
                     compileRequested = false;
-                    didCompile |= await CompileOnceAsync(expectedRevision: null);
+                    if (await CompileOnceAsync(expectedRevision: null) is { } compiledLoadId)
+                    {
+                        completedLoadId = compiledLoadId;
+                    }
                 }
 
                 // Check in a loop so changes made during compilation are reflected.
@@ -1303,7 +1306,10 @@
                         compiled is { Input: var compiledInput, CompilerConfiguration: var compiledConfiguration } &&
                         savedState.NeedsRecompileAfterPreferencesChange(compiledInput, compiledConfiguration))
                     {
-                        didCompile |= await CompileOnceAsync(revision);
+                        if (await CompileOnceAsync(revision) is { } compiledLoadId)
+                        {
+                            completedLoadId = compiledLoadId;
+                        }
                     }
                 }
 
@@ -1321,12 +1327,17 @@
             compilationInProgress = false;
         }
 
-        if (!didCompile)
+        if (completedLoadId is not { } loadId || loadId != inputLoadId)
         {
             return;
         }
 
         await DisplaySquigglesAsync();
+
+        if (loadId != inputLoadId)
+        {
+            return;
+        }
 
         var mode = storeInCache
             ? OutputActionMode.Always
@@ -1339,21 +1350,21 @@
         await ResetWorkspaceAsync();
     }
 
-    private async Task<bool> CompileOnceAsync(long? expectedRevision)
+    private async Task<long?> CompileOnceAsync(long? expectedRevision)
     {
         await RefreshAsync();
         await editorInitialized.Task;
 
         if (expectedRevision is { } expected && expected != inputRevision)
         {
-            return false;
+            return null;
         }
 
         var state = await SaveStateToUrlAsync();
 
         if (expectedRevision is { } expectedAfterSave && expectedAfterSave != inputRevision)
         {
-            return false;
+            return null;
         }
 
         // Compile.
@@ -1370,7 +1381,7 @@
         var output = await Worker.CompileAsync(input, languageServicesEnabled: languageServicesEnabled, inputLoadId: loadId);
         if (loadId != inputLoadId)
         {
-            return false;
+            return null;
         }
         if (!languageServicesEnabled && LanguageServices.Enabled && revision == inputRevision)
         {
@@ -1405,7 +1416,7 @@
             AutoLoadLazyOutputs = true,
         };
 
-        return true;
+        return loadId;
     }
 
     private void TryStoreInCache(SavedState state, CompiledAssembly output)
@@ -1514,6 +1525,7 @@
         OutputActionMode updateTimestampMode,
         OutputActionMode storeInCacheMode)
     {
+        var loadId = inputLoadId;
         var outputType = DisplayOutputType;
         if (compiled is not { } comp || outputType is null)
         {
@@ -1527,6 +1539,11 @@
             var outputInfo = GetOutput(outputType);
             var (result, resolvedLazyText) = await LoadOutputTextAsync(outputInfo);
 
+            if (loadId != inputLoadId)
+            {
+                return;
+            }
+
             bool isCurrent() =>
                 ReferenceEquals(compiled, comp) &&
                 outputType == DisplayOutputType &&
@@ -1538,6 +1555,11 @@
             }
 
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
+
+            if (loadId != inputLoadId)
+            {
+                return;
+            }
 
             if (!isCurrent())
             {
