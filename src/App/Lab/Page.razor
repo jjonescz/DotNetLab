@@ -1347,6 +1347,9 @@
 
         if (loadId != inputLoadId)
         {
+            await UpdateOutputDisplayAsync(
+                OutputActionMode.IfLazyTextIsResolved,
+                OutputActionMode.IfLazyTextIsResolved);
             return;
         }
 
@@ -1552,6 +1555,9 @@
 
             if (loadId != inputLoadId)
             {
+                await UpdateOutputDisplayAsync(
+                    OutputActionMode.IfLazyTextIsResolved,
+                    OutputActionMode.IfLazyTextIsResolved);
                 return;
             }
 
@@ -1569,6 +1575,9 @@
 
             if (loadId != inputLoadId)
             {
+                await UpdateOutputDisplayAsync(
+                    OutputActionMode.IfLazyTextIsResolved,
+                    OutputActionMode.IfLazyTextIsResolved);
                 return;
             }
 
