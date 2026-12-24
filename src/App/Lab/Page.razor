@@ -460,6 +460,8 @@
     /// The revision number when auto-recompile was triggered.
     /// </summary>
     private long? autoRecompileRevision;
+    private bool explicitCompileRequested;
+    private bool explicitCompileStoreInCache;
     private DateTimeOffset inputChanged;
     private long inputRevision;
     /// <summary>
@@ -1271,6 +1273,12 @@
     {
         if (compilationInProgress)
         {
+            if (compileNow)
+            {
+                explicitCompileRequested = true;
+                explicitCompileStoreInCache |= storeInCache;
+            }
+
             return;
         }
 
@@ -1278,20 +1286,33 @@
         bool didCompile = false;
         try
         {
-            if (compileNow)
+            bool compileRequested = compileNow;
+            while (compileRequested || autoRecompileRevision is not null)
             {
-                didCompile |= await CompileOnceAsync(expectedRevision: null);
-            }
-
-            // Check in a loop so changes made during compilation are reflected.
-            while (autoRecompileRevision is { } revision)
-            {
-                autoRecompileRevision = null;
-                if (revision == inputRevision &&
-                    compiled is { Input: var compiledInput, CompilerConfiguration: var compiledConfiguration } &&
-                    savedState.NeedsRecompileAfterPreferencesChange(compiledInput, compiledConfiguration))
+                if (compileRequested)
                 {
-                    didCompile |= await CompileOnceAsync(revision);
+                    compileRequested = false;
+                    didCompile |= await CompileOnceAsync(expectedRevision: null);
+                }
+
+                // Check in a loop so changes made during compilation are reflected.
+                while (autoRecompileRevision is { } revision)
+                {
+                    autoRecompileRevision = null;
+                    if (revision == inputRevision &&
+                        compiled is { Input: var compiledInput, CompilerConfiguration: var compiledConfiguration } &&
+                        savedState.NeedsRecompileAfterPreferencesChange(compiledInput, compiledConfiguration))
+                    {
+                        didCompile |= await CompileOnceAsync(revision);
+                    }
+                }
+
+                if (explicitCompileRequested)
+                {
+                    compileRequested = true;
+                    storeInCache |= explicitCompileStoreInCache;
+                    explicitCompileRequested = false;
+                    explicitCompileStoreInCache = false;
                 }
             }
         }
@@ -1502,9 +1523,28 @@
         else
         {
             var compiledOutput = comp.Output;
+            var fileName = CurrentFileName;
             var outputInfo = GetOutput(outputType);
             var (result, resolvedLazyText) = await LoadOutputTextAsync(outputInfo);
+
+            bool isCurrent() =>
+                ReferenceEquals(compiled, comp) &&
+                outputType == DisplayOutputType &&
+                fileName == CurrentFileName;
+            if (!isCurrent())
+            {
+                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                return;
+            }
+
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
+
+            if (!isCurrent())
+            {
+                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                return;
+            }
+
             await setModelAsync(outputInfo, outputType, result);
 
             if (compiledOutput is not null && shouldPerformOutputAction(storeInCacheMode, resolvedLazyText))
