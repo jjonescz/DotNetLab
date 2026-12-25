@@ -13,6 +13,7 @@ namespace DotNetLab.Lab;
 /// <para>
 /// GitHub repository files are downloaded directly from raw.githubusercontent.com,
 /// which supports browser CORS requests and does not consume the GitHub REST API quota.
+/// The GitHub REST API is used as a fallback for temporary raw-content failures (e.g., rate limits).
 /// </para>
 /// </remarks>
 internal sealed class SdkDownloader(
@@ -79,12 +80,15 @@ internal sealed class SdkDownloader(
 
         async Task<SdkInfo> getInfoAsync(string version, CommitLink commit)
         {
-            var url = $"https://raw.githubusercontent.com/{sdkRepoOwner}/{sdkRepoName}/{commit.Hash}/{versionDetailsRelativePath}";
-            using var response = await client.GetAsync(url);
+            using var response = await GetRepositoryFileResponseAsync(
+                sdkRepoOwner,
+                sdkRepoName,
+                commit.Hash,
+                versionDetailsRelativePath);
 
             if (!response.IsSuccessStatusCode)
             {
-                var errorMessage = await GetRawGitHubErrorMessageAsync(response);
+                var errorMessage = await GetGitHubErrorMessageAsync(response);
                 throw new InvalidOperationException($"Failed to get version details for .NET SDK version '{version}' ({commit.ShortHash}): {errorMessage}");
             }
 
@@ -116,7 +120,7 @@ internal sealed class SdkDownloader(
             {
                 // Do not fall back to dotnet/sdk for other errors (e.g., rate limiting)
                 // since that would just result in a misleading "not found" error.
-                var errorMessage = await GetRawGitHubErrorMessageAsync(response);
+                var errorMessage = await GetGitHubErrorMessageAsync(response);
                 throw new InvalidOperationException($"Failed to get source manifest for .NET SDK version '{version}' ({commit.ShortHash}): {errorMessage}");
             }
 
@@ -211,18 +215,79 @@ internal sealed class SdkDownloader(
 
     private Task<HttpResponseMessage> GetMonoRepoSourceManifestResponseAsync(string monoRepoCommitHash)
     {
-        return client.GetAsync($"https://raw.githubusercontent.com/{monoRepoOwner}/{monoRepoName}/{monoRepoCommitHash}/{sourceManifestRelativePath}");
+        return GetRepositoryFileResponseAsync(
+            monoRepoOwner,
+            monoRepoName,
+            monoRepoCommitHash,
+            sourceManifestRelativePath);
     }
 
-    /// <summary>
-    /// raw.githubusercontent.com returns plain-text errors like <c>404: Not Found</c>.
-    /// </summary>
-    private static async Task<string> GetRawGitHubErrorMessageAsync(HttpResponseMessage response)
+    private async Task<HttpResponseMessage> GetRepositoryFileResponseAsync(
+        string owner,
+        string repository,
+        string reference,
+        string path)
+    {
+        try
+        {
+            var response = await client.GetAsync(
+                $"https://raw.githubusercontent.com/{owner}/{repository}/{reference}/{path}");
+
+            if (response.IsSuccessStatusCode || !ShouldFallbackToGitHubApi(response.StatusCode))
+            {
+                return response;
+            }
+
+            response.Dispose();
+        }
+        catch (HttpRequestException)
+        {
+        }
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"https://api.github.com/repos/{owner}/{repository}/contents/{path}?ref={reference}".WithCorsProxy())
+        {
+            Headers = { { "Accept", "application/vnd.github.raw" } },
+        };
+        return await client.SendAsync(request);
+    }
+
+    private static bool ShouldFallbackToGitHubApi(HttpStatusCode statusCode)
+    {
+        return statusCode is HttpStatusCode.Forbidden
+            or HttpStatusCode.RequestTimeout
+            or HttpStatusCode.TooManyRequests
+            || (int)statusCode >= 500;
+    }
+
+    private static async Task<string> GetGitHubErrorMessageAsync(HttpResponseMessage response)
     {
         var body = (await response.Content.ReadAsStringAsync()).Trim();
-        return body is { Length: > 0 and <= 200 }
-            ? body
-            : $"{(int)response.StatusCode}: {response.ReasonPhrase}";
+
+        if (body.Length > 0)
+        {
+            try
+            {
+                var error = JsonSerializer.Deserialize(
+                    body,
+                    LabWorkerJsonContext.Default.GitHubErrorResponse);
+                if (error?.Message is { Length: > 0 } message)
+                {
+                    return message;
+                }
+            }
+            catch (JsonException)
+            {
+            }
+
+            if (body.Length <= 200)
+            {
+                return body;
+            }
+        }
+
+        return $"{(int)response.StatusCode}: {response.ReasonPhrase}";
     }
 }
 
@@ -338,6 +403,11 @@ internal readonly struct DotNetReleaseIndex
     {
         public required string Version { get; init; }
     }
+}
+
+internal sealed class GitHubErrorResponse
+{
+    public string? Message { get; init; }
 }
 
 internal sealed class NuGetVersionListResponse
