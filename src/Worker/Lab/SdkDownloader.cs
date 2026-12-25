@@ -243,6 +243,9 @@ internal sealed class SdkDownloader(
         catch (HttpRequestException)
         {
         }
+        catch (OperationCanceledException exception) when (exception.InnerException is TimeoutException)
+        {
+        }
 
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
