@@ -2071,8 +2071,16 @@
 
     private async Task ChangePreferencesAsync(Func<SavedState, SavedState> updater)
     {
+        var loadId = inputLoadId;
+
         MarkInputChanged();
         var state = await SaveStateToUrlAsync(updater, savePreferences: true);
+
+        if (loadId != inputLoadId)
+        {
+            return;
+        }
+
         var revision = inputRevision;
 
         if (compilationInProgress)
