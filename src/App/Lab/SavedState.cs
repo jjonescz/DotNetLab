@@ -430,6 +430,16 @@ internal sealed record SavedState
         };
     }
 
+    public bool NeedsRecompileAfterPreferencesChange(
+        CompilationInput compiledInput,
+        CompilerConfiguration compiledConfiguration)
+    {
+        var currentInput = ToCompilationInput();
+        return currentInput.Preferences != compiledInput.Preferences &&
+            currentInput with { Preferences = compiledInput.Preferences } == compiledInput &&
+            GetCompilerConfiguration() == compiledConfiguration;
+    }
+
     public CompilationPreferences GetPreferences()
     {
         return new()
