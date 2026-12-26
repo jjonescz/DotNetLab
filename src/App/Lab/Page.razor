@@ -1317,6 +1317,7 @@
                         if (await CompileOnceAsync(revision) is { } compiledLoadId)
                         {
                             completedLoadId = compiledLoadId;
+                            storeInCache = true;
                         }
                     }
                 }
