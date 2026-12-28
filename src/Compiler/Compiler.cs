@@ -447,7 +447,10 @@ public sealed class Compiler(
                             var componentTypeName = string.IsNullOrEmpty(ns) ? cls : $"{ns}.{cls}";
 
                             ValueTask<string> result = tryGetEmitStreams(finalCompilation, emitOptions.WithoutPdb(), out var emitStreams, out var error)
-                                ? new(Executor.RenderComponentToHtmlAsync(emitStreams.Value.PeStream, componentTypeName))
+                                ? new(Executor.RenderComponentToHtmlAsync(
+                                    emitStreams.Value.PeStream,
+                                    componentTypeName,
+                                    references.Assemblies))
                                 : new(error);
                             return result;
                         },

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using System.Reflection.Metadata;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -204,9 +205,12 @@ public static class Executor
 
     private readonly record struct EntryPointResult(int ExitCode, object? ReturnValue, bool IsScriptReturnValue);
 
-    public static async Task<string> RenderComponentToHtmlAsync(MemoryStream emitStream, string componentTypeName)
+    public static async Task<string> RenderComponentToHtmlAsync(
+        MemoryStream emitStream,
+        string componentTypeName,
+        ImmutableArray<RefAssembly> assemblies)
     {
-        var alc = new AssemblyLoadContext(nameof(RenderComponentToHtmlAsync), isCollectible: true);
+        var alc = new ExecutorLoader(assemblies);
         try
         {
             var assembly = alc.LoadFromStream(emitStream);
@@ -218,6 +222,7 @@ public static class Executor
 
             var services = new ServiceCollection();
             services.AddLogging();
+            services.AddSingleton<IJSRuntime, UnsupportedJavaScriptRuntime>();
             configureServicesMethod?.Invoke(null, [services]);
             var serviceProvider = services.BuildServiceProvider();
             var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
@@ -232,6 +237,20 @@ public static class Executor
         finally
         {
             alc.Unload();
+        }
+    }
+
+    private sealed class UnsupportedJavaScriptRuntime : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            return ValueTask.FromException<TValue>(
+                new InvalidOperationException($"JavaScript invocation '{identifier}' is not available during static HTML rendering."));
+        }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            return InvokeAsync<TValue>(identifier, args);
         }
     }
 }

@@ -474,4 +474,48 @@ public sealed class ExecutorTests
 
             """.ReplaceLineEndings()), runText);
     }
+
+    [TestMethod]
+    public async Task RazorRendering_LoadsPackageAssembliesForExecution()
+    {
+        var services = WorkerServices.CreateTest(TestContext);
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new(
+            [
+                new()
+                {
+                    FileName = "Startup.cs",
+                    Text = """
+                        #:package Microsoft.AspNetCore.Components.WebAssembly
+                        #:package Microsoft.FluentUI.AspNetCore.Components
+                        using Microsoft.Extensions.DependencyInjection;
+                        using Microsoft.FluentUI.AspNetCore.Components;
+
+                        public class Startup
+                        {
+                            public static void ConfigureServices(IServiceCollection services)
+                            {
+                                services.AddFluentUIComponents();
+                            }
+                        }
+                        """,
+                },
+                new()
+                {
+                    FileName = "_Imports.razor",
+                    Text = "@using Microsoft.FluentUI.AspNetCore.Components",
+                },
+                new()
+                {
+                    FileName = "TestComponent.razor",
+                    Text = """<FluentButton Title="A tooltip for this button">Button</FluentButton>""",
+                },
+            ])));
+
+        var html = await compiled.LoadOutputTextAsync("TestComponent.razor", "html");
+
+        Assert.Contains("<fluent-button", html);
+        Assert.Contains("title=\"A tooltip for this button\"", html);
+        Assert.Contains("Button</fluent-button>", html);
+    }
 }
