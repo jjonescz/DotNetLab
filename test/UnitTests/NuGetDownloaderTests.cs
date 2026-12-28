@@ -256,9 +256,94 @@ public sealed class NuGetDownloaderTests
         attempts.Should().Be(1);
     }
 
+    [TestMethod]
+    public async Task SkipsSourceAfterFirstConcurrentFailure()
+    {
+        var state = new NuGetSourceState();
+        var attempts = 0;
+        var failures = 0;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var tasks = Enumerable.Range(0, 20)
+            .Select(_ => state.TryRunAsync<object>(
+                async () =>
+                {
+                    Interlocked.Increment(ref attempts);
+                    await gate.Task;
+                    throw new HttpRequestException("Unavailable.");
+                },
+                static ex => ex is HttpRequestException,
+                _ => Interlocked.Increment(ref failures)))
+            .ToArray();
+
+        await WaitForAsync(() => attempts == 1);
+        gate.SetResult();
+        var results = await Task.WhenAll(tasks);
+
+        attempts.Should().Be(1);
+        failures.Should().Be(1);
+        results.Should().OnlyContain(static result => result == null);
+        (await state.TryRunAsync<object>(
+            () =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult<object?>(new());
+            },
+            static ex => ex is HttpRequestException,
+            _ => Interlocked.Increment(ref failures))).Should().BeNull();
+        attempts.Should().Be(1);
+
+        var nextCompilationState = new NuGetSourceState();
+        (await nextCompilationState.TryRunAsync<object>(
+            () =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult<object?>(new());
+            },
+            static ex => ex is HttpRequestException,
+            _ => Interlocked.Increment(ref failures))).Should().NotBeNull();
+        attempts.Should().Be(2);
+    }
+
+    [TestMethod]
+    public async Task ReleasesConcurrentCallsAfterSuccessfulProbe()
+    {
+        var state = new NuGetSourceState();
+        var attempts = 0;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var tasks = Enumerable.Range(0, 20)
+            .Select(_ => state.TryRunAsync<object>(
+                async () =>
+                {
+                    Interlocked.Increment(ref attempts);
+                    await gate.Task;
+                    return new object();
+                },
+                static ex => ex is HttpRequestException,
+                _ => Assert.Fail("Successful source should not be reported as failed.")))
+            .ToArray();
+
+        await WaitForAsync(() => attempts == 1);
+        gate.SetResult();
+        var results = await Task.WhenAll(tasks);
+
+        attempts.Should().Be(20);
+        results.Should().OnlyContain(static result => result != null);
+    }
+
     private static void AddEntry(ZipArchive archive, string path, string content)
     {
         using var stream = archive.CreateEntry(path).Open();
         stream.Write(Encoding.UTF8.GetBytes(content));
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, cancellation.Token);
+        }
     }
 }

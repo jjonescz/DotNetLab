@@ -206,6 +206,105 @@ internal readonly record struct PackageKey
     public required NuGetDllFilter DllFilter { get; init; }
 }
 
+/// <summary>
+/// Gives one operation in a dependency-resolution pass exclusive access to probe a source.
+/// A successful probe unlocks concurrent requests; a failed probe quarantines the source for that pass.
+/// </summary>
+internal sealed class NuGetSourceState
+{
+    private enum State
+    {
+        Unknown,
+        Probing,
+        Available,
+        Unavailable,
+    }
+
+    private readonly TaskCompletionSource<bool> initialProbe = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock stateLock = new();
+    private State state;
+
+    internal async Task<T?> TryRunAsync<T>(
+        Func<Task<T?>> action,
+        Func<Exception, bool> isSourceFailure,
+        Action<Exception> onSourceFailure)
+        where T : class
+    {
+        if (!await WaitForAvailabilityAsync())
+        {
+            return null;
+        }
+
+        try
+        {
+            var result = await action();
+            MarkAvailable();
+            return result;
+        }
+        catch (Exception ex) when (isSourceFailure(ex))
+        {
+            MarkUnavailable();
+            onSourceFailure(ex);
+            return null;
+        }
+        catch
+        {
+            MarkAvailable();
+            throw;
+        }
+    }
+
+    private async Task<bool> WaitForAvailabilityAsync()
+    {
+        lock (stateLock)
+        {
+            if (state == State.Available)
+            {
+                return true;
+            }
+
+            if (state == State.Unavailable)
+            {
+                return false;
+            }
+
+            if (state == State.Unknown)
+            {
+                state = State.Probing;
+                return true;
+            }
+        }
+
+        return await initialProbe.Task;
+    }
+
+    private void MarkAvailable()
+    {
+        lock (stateLock)
+        {
+            if (state == State.Probing)
+            {
+                initialProbe.TrySetResult(true);
+            }
+
+            state = State.Available;
+        }
+    }
+
+    private void MarkUnavailable()
+    {
+        lock (stateLock)
+        {
+            if (state == State.Probing)
+            {
+                initialProbe.TrySetResult(false);
+            }
+
+            state = State.Unavailable;
+        }
+    }
+}
+
 internal sealed class NuGetDownloader : ICompilerDependencyResolver
 {
     private const string NuGetOrgSourceUrl = "https://api.nuget.org/v3/index.json";
@@ -368,6 +467,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
     {
         var errors = new ConcurrentDictionary<NuGetDependency, ConcurrentBag<string>>();
         var dependencyInfos = new ConcurrentDictionary<(Comparable<string, Comparers.String.OrdinalIgnoreCase> Id, VersionRange? Range), Task<SourcePackageDependencyInfo?>>();
+        var sourceStates = new ConcurrentDictionary<SourceRepository, NuGetSourceState>();
         var sourceRepositories = await GetRepositoriesAsync();
 
         void enqueueDependency(NuGetDependency dependency, VersionRange? range, NuGetDependency forErrors)
@@ -389,7 +489,11 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             {
                 foreach (var repository in sourceRepositories)
                 {
-                    var best = await TryFindBestVersionAsync(repository, dependency.PackageId, range);
+                    var best = await TryFindBestVersionAsync(
+                        repository,
+                        dependency.PackageId,
+                        range,
+                        sourceStates.GetOrAdd(repository, static _ => new()));
                     if (best != null)
                     {
                         version = best;
@@ -408,7 +512,11 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
 
             foreach (var repository in sourceRepositories)
             {
-                dep = await TryResolvePackageAsync(repository, new PackageIdentity(dependency.PackageId, version), targetFramework);
+                dep = await TryResolvePackageAsync(
+                    repository,
+                    new PackageIdentity(dependency.PackageId, version),
+                    targetFramework,
+                    sourceStates.GetOrAdd(repository, static _ => new()));
                 if (dep == null)
                 {
                     continue;
@@ -590,42 +698,46 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         }
     }
 
-    private async Task<NuGetVersion?> TryFindBestVersionAsync(SourceRepository repository, string packageId, VersionRange range)
+    private async Task<NuGetVersion?> TryFindBestVersionAsync(
+        SourceRepository repository,
+        string packageId,
+        VersionRange range,
+        NuGetSourceState sourceState)
     {
-        try
-        {
-            var findPackageById = await repository.GetResourceAsync<FindPackageByIdResource>();
-            var versions = await findPackageById!.GetAllVersionsAsync(
-                packageId,
-                cacheContext,
-                NullLogger.Instance,
-                CancellationToken.None);
-            return range.FindBestMatch(versions);
-        }
-        catch (Exception ex) when (IsSourceFailure(ex))
-        {
-            LogSourceFailure(repository, ex, $"find versions for package '{packageId}'");
-            return null;
-        }
+        return await sourceState.TryRunAsync(
+            async () =>
+            {
+                var findPackageById = await repository.GetResourceAsync<FindPackageByIdResource>();
+                var versions = await findPackageById!.GetAllVersionsAsync(
+                    packageId,
+                    cacheContext,
+                    NullLogger.Instance,
+                    CancellationToken.None);
+                return range.FindBestMatch(versions);
+            },
+            IsSourceFailure,
+            ex => LogSourceFailure(repository, ex, $"find versions for package '{packageId}'"));
     }
 
-    private async Task<SourcePackageDependencyInfo?> TryResolvePackageAsync(SourceRepository repository, PackageIdentity packageIdentity, NuGetFramework framework)
+    private async Task<SourcePackageDependencyInfo?> TryResolvePackageAsync(
+        SourceRepository repository,
+        PackageIdentity packageIdentity,
+        NuGetFramework framework,
+        NuGetSourceState sourceState)
     {
-        try
-        {
-            var depResource = await repository.GetResourceAsync<DependencyInfoResource>();
-            return await depResource!.ResolvePackage(
-                packageIdentity,
-                framework,
-                cacheContext,
-                NullLogger.Instance,
-                CancellationToken.None);
-        }
-        catch (Exception ex) when (IsSourceFailure(ex))
-        {
-            LogSourceFailure(repository, ex, $"resolve package '{packageIdentity}'");
-            return null;
-        }
+        return await sourceState.TryRunAsync(
+            async () =>
+            {
+                var depResource = await repository.GetResourceAsync<DependencyInfoResource>();
+                return await depResource!.ResolvePackage(
+                    packageIdentity,
+                    framework,
+                    cacheContext,
+                    NullLogger.Instance,
+                    CancellationToken.None);
+            },
+            IsSourceFailure,
+            ex => LogSourceFailure(repository, ex, $"resolve package '{packageIdentity}'"));
     }
 
     private static bool IsSourceFailure(Exception ex)
@@ -646,6 +758,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         VersionRange range,
         NuGetDllFilter dllFilter)
     {
+        var sourceStates = new ConcurrentDictionary<SourceRepository, NuGetSourceState>();
         SourceRepository? repository;
         if (range.IsExact(out var exactVersion))
         {
@@ -662,7 +775,13 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                 : sourceRepositories;
 
             var results = orderedRepositories.ToAsyncEnumerable()
-                .Select(async repository => (repository, Version: await TryFindBestVersionAsync(repository, packageId, range)))
+                .Select(async repository => (
+                    repository,
+                    Version: await TryFindBestVersionAsync(
+                        repository,
+                        packageId,
+                        range,
+                        sourceStates.GetOrAdd(repository, static _ => new()))))
                 .Where(t => t.Version != null);
             var result = await results.FirstOrNullAsync() ??
                 throw new InvalidOperationException($"Package '{packageId}@{range.OriginalString}' not found.");
@@ -670,7 +789,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             exactVersion = result.Version!;
         }
 
-        return Download(packageId, repository, exactVersion, dllFilter);
+        return Download(packageId, repository, exactVersion, dllFilter, sourceStates: sourceStates);
     }
 
     public PackageDependency Download(
@@ -678,8 +797,10 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         SourceRepository? repository,
         NuGetVersion version,
         NuGetDllFilter dllFilter,
-        Func<Task<string?>>? fallbackFeedUrl = null)
+        Func<Task<string?>>? fallbackFeedUrl = null,
+        ConcurrentDictionary<SourceRepository, NuGetSourceState>? sourceStates = null)
     {
+        sourceStates ??= new();
         var packageIdentity = new PackageIdentity(packageId, version);
         return GetOrCreatePackageDependency(packageIdentity, dllFilter, async () =>
         {
@@ -691,7 +812,11 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                 .Concat(createFallbackRepositoryAsync())
                 .SelectNonNull(async Task<NuGetDownloadablePackageResult?> (repository) =>
                 {
-                    var dep = await TryResolvePackageAsync(repository, packageIdentity, NuGetFramework.AnyFramework);
+                    var dep = await TryResolvePackageAsync(
+                        repository,
+                        packageIdentity,
+                        NuGetFramework.AnyFramework,
+                        sourceStates.GetOrAdd(repository, static _ => new()));
                     return Download(dep);
                 })
                 .FirstOrDefaultAsync()
