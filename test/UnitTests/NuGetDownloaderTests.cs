@@ -390,6 +390,49 @@ public sealed class NuGetDownloaderTests
         attempts.Should().Be(4);
     }
 
+    [TestMethod]
+    public async Task QueuedCallsRecheckStateAfterProbe()
+    {
+        var state = new NuGetSourceState();
+        var attempts = 0;
+        var failures = 0;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scheduler = new ConcurrentExclusiveSchedulerPair(
+            TaskScheduler.Default,
+            maxConcurrencyLevel: 1).ExclusiveScheduler;
+
+        var tasks = Enumerable.Range(0, 20)
+            .Select(_ => Task.Factory.StartNew(
+                () => state.TryRunAsync<object>(
+                    async () =>
+                    {
+                        var attempt = Interlocked.Increment(ref attempts);
+                        if (attempt == 1)
+                        {
+                            await gate.Task;
+                            return new object();
+                        }
+
+                        throw new HttpRequestException("Unavailable.");
+                    },
+                    static ex => ex is HttpRequestException,
+                    _ => Interlocked.Increment(ref failures)),
+                CancellationToken.None,
+                TaskCreationOptions.DenyChildAttach,
+                scheduler).Unwrap())
+            .ToArray();
+
+        await WaitForAsync(() => attempts == 1);
+        gate.SetResult();
+        var results = await Task.WhenAll(tasks);
+
+        attempts.Should().Be(2);
+        failures.Should().Be(1);
+        results.Should().ContainSingle(static result => result != null);
+        results.Should().HaveCount(20);
+        results.Count(static result => result == null).Should().Be(19);
+    }
+
     private static void AddEntry(ZipArchive archive, string path, string content)
     {
         using var stream = archive.CreateEntry(path).Open();

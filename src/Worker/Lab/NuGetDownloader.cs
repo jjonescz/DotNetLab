@@ -276,7 +276,12 @@ internal sealed class NuGetSourceState
             }
         }
 
-        return await initialProbe.Task;
+        await initialProbe.Task;
+
+        lock (stateLock)
+        {
+            return state == State.Available;
+        }
     }
 
     private void MarkAvailable()
