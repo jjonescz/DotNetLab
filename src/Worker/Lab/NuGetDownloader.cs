@@ -208,7 +208,8 @@ internal readonly record struct PackageKey
 
 /// <summary>
 /// Gives one operation in a dependency-resolution pass exclusive access to probe a source.
-/// A successful probe unlocks concurrent requests; a failed probe quarantines the source for that pass.
+/// A successful probe unlocks concurrent requests. A later source failure quarantines the source
+/// until an already-in-flight request proves that the source is available again.
 /// </summary>
 internal sealed class NuGetSourceState
 {

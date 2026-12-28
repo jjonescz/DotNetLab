@@ -332,6 +332,64 @@ public sealed class NuGetDownloaderTests
         results.Should().OnlyContain(static result => result != null);
     }
 
+    [TestMethod]
+    public async Task AcceptsSourceAfterLateSuccess()
+    {
+        var state = new NuGetSourceState();
+        var attempts = 0;
+        await state.TryRunAsync<object>(
+            () =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult<object?>(new());
+            },
+            static ex => ex is HttpRequestException,
+            _ => Assert.Fail("Successful source should not be reported as failed."));
+
+        var failureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = state.TryRunAsync<object>(
+            async () =>
+            {
+                Interlocked.Increment(ref attempts);
+                failureStarted.SetResult();
+                await releaseFailure.Task;
+                throw new HttpRequestException("Unavailable.");
+            },
+            static ex => ex is HttpRequestException,
+            _ => { });
+
+        var successStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSuccess = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var success = state.TryRunAsync<object>(
+            async () =>
+            {
+                Interlocked.Increment(ref attempts);
+                successStarted.SetResult();
+                await releaseSuccess.Task;
+                return new object();
+            },
+            static ex => ex is HttpRequestException,
+            _ => Assert.Fail("Successful source should not be reported as failed."));
+
+        await Task.WhenAll(failureStarted.Task, successStarted.Task);
+        releaseFailure.SetResult();
+        (await failure).Should().BeNull();
+
+        releaseSuccess.SetResult();
+        (await success).Should().NotBeNull();
+
+        (await state.TryRunAsync<object>(
+            () =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromResult<object?>(new());
+            },
+            static ex => ex is HttpRequestException,
+            _ => Assert.Fail("Successful source should not be reported as failed."))).Should().NotBeNull();
+        attempts.Should().Be(4);
+    }
+
     private static void AddEntry(ZipArchive archive, string path, string content)
     {
         using var stream = archive.CreateEntry(path).Open();
