@@ -2,7 +2,7 @@ namespace DotNetLab;
 
 /// <summary>
 /// Runs Linux musl executables bundled as <c>lib{name}.so</c> in the app's native library directory
-/// (see <c>eng/IlDasm.targets</c>). Android only allows executing files from that directory,
+/// (see <c>eng/BundledNativeTools.targets</c>). Android only allows executing files from that directory,
 /// and bionic cannot load musl binaries, so they are started via the bundled musl dynamic loader.
 /// </summary>
 internal sealed class AndroidCommandExecutor : ICommandExecutor

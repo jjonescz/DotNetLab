@@ -22,6 +22,24 @@ public sealed class WebPublishOutputTests
         var assets = manifest["assets"]!.AsArray();
         Assert.ContainsSingle(assets.Where(static a => a!["url"]!.GetValue<string>() == "index.html"));
         Assert.IsTrue(File.Exists(Path.Join(webRoot, "index.html")));
+
+        string[] bundledToolFiles =
+        [
+            "ildasm",
+            "crossgen2",
+            "libclrjit_universal_arm64_arm64.so",
+            "libjitinterface_arm64.so",
+        ];
+        foreach (var fileName in bundledToolFiles)
+        {
+            var matchingAssets = assets.Where(a => a!["url"]!.GetValue<string>() == fileName).ToArray();
+            Assert.ContainsSingle(matchingAssets, $"Unexpected manifest entries for '{fileName}'.");
+            var filePath = Path.Join(webRoot, fileName);
+            Assert.IsTrue(File.Exists(filePath), $"Missing bundled tool file '{fileName}'.");
+            using var file = File.OpenRead(filePath);
+            Assert.AreEqual(Hash(file), matchingAssets[0]!["hash"]!.GetValue<string>(), $"Hash for '{fileName}'.");
+        }
+
         var publishedWasmFiles = Directory.EnumerateFiles(webRoot, "*.wasm", SearchOption.AllDirectories).ToArray();
         Assert.IsNotEmpty(publishedWasmFiles, "Raw WASM files should be deployed for Cloudflare compression.");
         var precompressedAssets = Directory.EnumerateFiles(webRoot, "*", SearchOption.AllDirectories)

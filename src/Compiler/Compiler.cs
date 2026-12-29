@@ -26,6 +26,7 @@ public sealed class Compiler(
     ILogger<Compiler> logger,
     ILoggerFactory loggerFactory,
     IlDasmDisassembler ilDasmDisassembler,
+    ToolAsmDisassembler asmDisassembler,
     CompilerConfiguration compilerSelection)
     : ICompiler
 {
@@ -471,9 +472,7 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getIlAsync(peFile));
-#pragma warning restore CA2025
+                        return new(getIlAsync());
                     },
                 },
                 new()
@@ -482,9 +481,7 @@ public sealed class Compiler(
                     Label = "Sequence points",
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getSequencePoints(peFile));
-#pragma warning restore CA2025
+                        return new(getSequencePoints());
                     },
                 },
                 new()
@@ -494,9 +491,7 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getCSharpAsync(peFile));
-#pragma warning restore CA2025
+                        return new(getCSharpAsync());
                     },
                 },
                 getAsmOutput(),
@@ -975,7 +970,7 @@ public sealed class Compiler(
             }
         }
 
-        async Task<string> getIlAsync(PeFileWithPdbStream? peFile)
+        async Task<string> getIlAsync()
         {
             if (peFile is null)
             {
@@ -1028,7 +1023,7 @@ public sealed class Compiler(
         }
 
         // Inspired by https://github.com/icsharpcode/ILSpy/pull/1040.
-        async Task<string> getSequencePoints(PeFileWithPdbStream? peFile)
+        async Task<string> getSequencePoints()
         {
             if (peFile is null)
             {
@@ -1090,7 +1085,7 @@ public sealed class Compiler(
             return result.ToString();
         }
 
-        async Task<string> getCSharpAsync(PeFileWithPdbStream? peFile)
+        async Task<string> getCSharpAsync()
         {
             if (peFile is null)
             {
@@ -1122,6 +1117,35 @@ public sealed class Compiler(
         }
 
         CompiledFileOutput getAsmOutput()
+        {
+            if (compilationInput.Preferences.AsmDisassembler == AsmDisassembler.Live)
+            {
+                return getLiveAsmOutput();
+            }
+
+            return new()
+            {
+                Type = "asm",
+                Label = "Asm",
+                Language = "x86",
+                LazyText = () =>
+                {
+                    if (peFile is null)
+                    {
+                        return new("");
+                    }
+
+                    if (compilationInput.Preferences.AsmDisassembler != AsmDisassembler.Crossgen)
+                    {
+                        throw new NotSupportedException($"Unrecognized ASM disassembler: {compilationInput.Preferences.AsmDisassembler}");
+                    }
+
+                    return new(asmDisassembler.DisassembleAsync(peFile.PeStream, references.Assemblies));
+                },
+            };
+        }
+
+        CompiledFileOutput getLiveAsmOutput()
         {
             var disassembler = services.GetService<IJitAsmDisassembler>();
 

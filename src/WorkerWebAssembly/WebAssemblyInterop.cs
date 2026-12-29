@@ -24,5 +24,6 @@ internal sealed partial class WebAssemblyInterop
     public static partial Task<JSObject> RunCommandAsync(
         string file,
         string[]? arguments,
-        int? exactUncompressedByteLength);
+        string[] files,
+        int[] exactUncompressedByteLengths);
 }

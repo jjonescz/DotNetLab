@@ -1,0 +1,110 @@
+<Project>
+
+  <!--
+    Bundles the native .NET tools used by the app.
+    The tools must match the platform the app runs on, so their RID is derived from the app's RuntimeIdentifier
+    and falls back to the build machine's portable RID (e.g., for local framework-dependent builds).
+    Projects can set IlDasmRuntimeIdentifier or Crossgen2RuntimeIdentifier explicitly when a tool runs elsewhere
+    (e.g., in an emulated VM). Crossgen2RuntimeIdentifier falls back to IlDasmRuntimeIdentifier.
+
+    On Android, there are no bionic builds of these tools, so their linux-musl builds are bundled
+    together with the musl loader and C++ runtime libraries from Alpine Linux (see AndroidCommandExecutor).
+  -->
+  <PropertyGroup>
+    <_BundledToolsIsAndroid Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</_BundledToolsIsAndroid>
+    <_BundledToolsIsWebAssembly Condition="'$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true'">true</_BundledToolsIsWebAssembly>
+    <_BundledToolsPackageRoot>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</_BundledToolsPackageRoot>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_BundledToolsIsAndroid)' != 'true'">
+    <IlDasmRuntimeIdentifier Condition="'$(IlDasmRuntimeIdentifier)' == ''">$(RuntimeIdentifier)</IlDasmRuntimeIdentifier>
+    <IlDasmRuntimeIdentifier Condition="'$(IlDasmRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</IlDasmRuntimeIdentifier>
+    <_IlDasmPackageId>runtime.$(IlDasmRuntimeIdentifier).Microsoft.NETCore.ILDAsm</_IlDasmPackageId>
+    <IlDasmNativeDir>$(_BundledToolsPackageRoot)$(_IlDasmPackageId.ToLowerInvariant())\$(NetCoreVersion)\runtimes\$(IlDasmRuntimeIdentifier)\native\</IlDasmNativeDir>
+    <IlDasmPath Condition="$(IlDasmRuntimeIdentifier.StartsWith('win'))">$(IlDasmNativeDir)ildasm.exe</IlDasmPath>
+    <IlDasmPath Condition="'$(IlDasmPath)' == ''">$(IlDasmNativeDir)ildasm</IlDasmPath>
+
+    <Crossgen2RuntimeIdentifier Condition="'$(Crossgen2RuntimeIdentifier)' == ''">$(IlDasmRuntimeIdentifier)</Crossgen2RuntimeIdentifier>
+    <_Crossgen2PackageId>Microsoft.NETCore.App.Crossgen2.$(Crossgen2RuntimeIdentifier)</_Crossgen2PackageId>
+    <Crossgen2NativeDir>$(_BundledToolsPackageRoot)$(_Crossgen2PackageId.ToLowerInvariant())\$(NetCoreVersion)\tools\</Crossgen2NativeDir>
+    <Crossgen2Path Condition="$(Crossgen2RuntimeIdentifier.StartsWith('win'))">$(Crossgen2NativeDir)crossgen2.exe</Crossgen2Path>
+    <Crossgen2Path Condition="'$(Crossgen2Path)' == ''">$(Crossgen2NativeDir)crossgen2</Crossgen2Path>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_BundledToolsIsAndroid)' != 'true'">
+    <PackageDownload Include="$(_IlDasmPackageId)" Version="[$(NetCoreVersion)]" />
+    <PackageDownload Include="$(_Crossgen2PackageId)" Version="[$(NetCoreVersion)]" />
+  </ItemGroup>
+
+  <!-- Android -->
+
+  <PropertyGroup Condition="'$(_BundledToolsIsAndroid)' == 'true'">
+    <IlDasmAlpineVersion Condition="'$(IlDasmAlpineVersion)' == ''">v3.23</IlDasmAlpineVersion>
+    <_BundledToolsAlpineRepositoryUrl>https://dl-cdn.alpinelinux.org/alpine/$(IlDasmAlpineVersion)/main</_BundledToolsAlpineRepositoryUrl>
+    <_BundledToolsAlpineDir>$(BaseIntermediateOutputPath)alpine\$(IlDasmAlpineVersion)\</_BundledToolsAlpineDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_BundledToolsIsAndroid)' == 'true'">
+    <_BundledToolsAndroidAbi Include="android-x64" MuslRuntimeIdentifier="linux-musl-x64" AlpineArchitecture="x86_64" Abi="x86_64" />
+    <_BundledToolsAndroidAbi Include="android-arm64" MuslRuntimeIdentifier="linux-musl-arm64" AlpineArchitecture="aarch64" Abi="arm64-v8a" />
+    <_BundledToolsAndroidAbiUnused Include="@(_BundledToolsAndroidAbi)" Exclude="$(RuntimeIdentifiers);$(RuntimeIdentifier)" />
+    <_BundledToolsAndroidAbi Remove="@(_BundledToolsAndroidAbiUnused)" />
+
+    <PackageDownload Include="@(_BundledToolsAndroidAbi->'runtime.%(MuslRuntimeIdentifier).Microsoft.NETCore.ILDAsm')" Version="[$(NetCoreVersion)]" />
+    <PackageDownload Include="@(_BundledToolsAndroidAbi->'Microsoft.NETCore.App.Crossgen2.%(MuslRuntimeIdentifier)')" Version="[$(NetCoreVersion)]" />
+
+    <_BundledToolsAlpineFile Include="@(_BundledToolsAndroidAbi->'lib/ld-musl-%(AlpineArchitecture).so.1')" Package="musl" ArchiveFileName="libmusl.so" />
+    <_BundledToolsAlpineFile Include="@(_BundledToolsAndroidAbi->'usr/lib/libgcc_s.so.1')" Package="libgcc" ArchiveFileName="libgcc_s.so" />
+    <_BundledToolsAlpineFile Include="@(_BundledToolsAndroidAbi->'usr/lib/libstdc++.so.6')" Package="libstdc++" ArchiveFileName="libstdcxx.so" />
+    <_BundledToolsAlpineFile Update="@(_BundledToolsAlpineFile)" Architecture="%(AlpineArchitecture)" DestinationPath="$(_BundledToolsAlpineDir)%(AlpineArchitecture)\%(ArchiveFileName)" />
+
+    <AndroidNativeLibrary Include="@(_BundledToolsAlpineFile->'%(DestinationPath)')" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)BuildTasks\BuildTasks.targets" Condition="'$(_BundledToolsIsAndroid)' == 'true'" />
+
+  <Target Name="CollectBundledNativeToolFiles"
+          BeforeTargets="AssignTargetPaths;ComputeFilesToPublish;_CheckProjectItems;_PrepareBuildApk">
+    <ItemGroup Condition="'$(_BundledToolsIsAndroid)' != 'true'">
+      <_BundledNativeToolFile Include="$(IlDasmNativeDir)*"
+                              ToolName="ildasm"
+                              NativeDir="$(IlDasmNativeDir)" />
+      <_BundledNativeToolFile Include="$(Crossgen2NativeDir)*"
+                              ToolName="crossgen2"
+                              NativeDir="$(Crossgen2NativeDir)" />
+      <Content Include="@(_BundledNativeToolFile)"
+               Condition="'$(_BundledToolsIsWebAssembly)' != 'true'"
+               CopyToOutputDirectory="IfDifferent"
+               CopyToPublishDirectory="IfDifferent"
+               TargetPath="%(Filename)%(Extension)" />
+      <Content Include="@(_BundledNativeToolFile)"
+               Condition="'$(_BundledToolsIsWebAssembly)' == 'true'"
+               CopyToOutputDirectory="IfDifferent"
+               CopyToPublishDirectory="IfDifferent"
+               Link="wwwroot\%(Filename)%(Extension)"
+               ContentRoot="%(_BundledNativeToolFile.NativeDir)" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(_BundledToolsIsAndroid)' == 'true'">
+      <_BundledAndroidToolFile Include="@(_BundledToolsAndroidAbi->'$(_BundledToolsPackageRoot)runtime.%(MuslRuntimeIdentifier).microsoft.netcore.ildasm\$(NetCoreVersion)\runtimes\%(MuslRuntimeIdentifier)\native\ildasm')"
+                               ToolName="ildasm"
+                               ArchiveFileName="libildasm.so" />
+      <_BundledAndroidToolFile Include="$(_BundledToolsPackageRoot)microsoft.netcore.app.crossgen2.%(_BundledToolsAndroidAbi.MuslRuntimeIdentifier)\$(NetCoreVersion)\tools\*"
+                               ToolName="crossgen2"
+                               Abi="%(_BundledToolsAndroidAbi.Abi)" />
+      <_BundledAndroidToolFile Update="@(_BundledAndroidToolFile)"
+                               Condition="'%(ToolName)' == 'crossgen2' and '%(Filename)' == 'crossgen2'"
+                               ArchiveFileName="libcrossgen2.so" />
+      <AndroidNativeLibrary Include="@(_BundledAndroidToolFile)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="DownloadBundledToolAlpineFiles"
+          Condition="'$(_BundledToolsIsAndroid)' == 'true' and '@(_BundledToolsAlpineFile)' != ''"
+          DependsOnTargets="PrepareDotNetLabBuildTasks"
+          AfterTargets="ResolveProjectReferences"
+          BeforeTargets="CoreCompile">
+    <DownloadAlpinePackageFiles RepositoryUrl="$(_BundledToolsAlpineRepositoryUrl)" Files="@(_BundledToolsAlpineFile)" />
+  </Target>
+
+</Project>

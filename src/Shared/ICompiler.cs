@@ -75,6 +75,13 @@ public enum IlDasmCustomAttributeMode
     Hidden,
 }
 
+[ProtoContract]
+public enum AsmDisassembler
+{
+    Live,
+    Crossgen,
+}
+
 /// <summary>
 /// These can be saved locally as user's preferences and
 /// also are saved with the input as they affect the output.
@@ -96,6 +103,7 @@ public sealed record CompilationPreferences
     public bool DecodeCustomAttributeBlobs { get; init; }
     public bool ShowSequencePoints { get; init; }
     public bool FullIl { get; init; }
+    public AsmDisassembler AsmDisassembler { get; init; }
     public bool ExcludeSingleFileNameInDiagnostics { get; init; }
     public bool IncludeHiddenDiagnostics { get; init; }
     public bool RoslynTestDiagnosticFormat { get; init; }

@@ -6,8 +6,10 @@
         "Blazor",
         "checkmark",
         "configurer",
+        "crossgen",
         "dnlab",
         "dotnetlab",
+        "ildasm",
         "Photino",
         "wwwroot"
     ],

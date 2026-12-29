@@ -46,13 +46,30 @@ export async function removeAddedFiles(): Promise<void> {
 export async function runCommand(
     file: string,
     args?: readonly string[],
-    exactUncompressedByteLength?: number,
+    files: readonly string[] = [],
+    exactUncompressedByteLengths: readonly number[] = [],
 ): Promise<ExecResult<string>> {
-    const [vm, guestPath] = await Promise.all([
+    if (files.length !== exactUncompressedByteLengths.length) {
+        throw new Error(
+            `Failed to stage '${file}': expected one file size per bundled file, ` +
+            `received ${exactUncompressedByteLengths.length} for ${files.length} files`,
+        );
+    }
+
+    const staged = files.length === 0 ? [file] : files;
+    const mainFileIndex = staged.indexOf(file);
+    if (mainFileIndex < 0) {
+        throw new Error(`Failed to stage '${file}': the executable was not included in its bundled files`);
+    }
+
+    const guestPathsPromise = Promise.all(staged.map((stagedFile, index) =>
+        ensureFile(stagedFile, { exactUncompressedByteLength: exactUncompressedByteLengths[index] })));
+    const [vm, guestPaths] = await Promise.all([
         getOrCreateVm(),
-        ensureFile(file, { exactUncompressedByteLength }),
+        guestPathsPromise,
     ]);
-    return exactUncompressedByteLength === undefined
+    const guestPath = guestPaths[mainFileIndex];
+    return exactUncompressedByteLengths[mainFileIndex] === undefined
         ? await vm.exec(guestPath, args)
         // Direct exec returns ETXTBSY for host-backed shared-memory files.
         : await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
