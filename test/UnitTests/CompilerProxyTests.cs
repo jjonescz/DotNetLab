@@ -3,6 +3,7 @@ using DotNetLab.Lab;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
 using NuGet.Versioning;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 
 namespace DotNetLab;
@@ -505,6 +506,34 @@ public sealed class CompilerProxyTests
         diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
+    }
+
+    /// <summary>
+    /// Built-in assemblies should be downloaded only when needed and at most once.
+    /// </summary>
+    [TestMethod, CombinatorialData]
+    public async Task BuiltInAssemblyDownloads(bool customCompiler, bool configuration)
+    {
+        using var mockHandler = new MockHttpMessageHandler(TestContext);
+        using var httpMessageHandler = new AsyncRecordingHandler(mockHandler);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler);
+
+        if (customCompiler)
+        {
+            // Forces a separate load context without overriding any of the built-in assemblies.
+            services.GetRequiredService<DependencyRegistry>().Set(this, static () => Task.FromResult(ImmutableArray<AssemblyRecipe>.Empty));
+        }
+
+        var compiled = await services.GetRequiredService<CompilerProxy>()
+            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = "class C;" }]))
+            {
+                Configuration = configuration ? "Config.CSharpCompilationOptions(options => options);" : null,
+            });
+
+        Assert.AreEqual(string.Empty, await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
+
+        httpMessageHandler.RequestedPaths.Should().OnlyHaveUniqueItems();
+        Assert.AreEqual(customCompiler || configuration, !httpMessageHandler.RequestedPaths.IsEmpty);
     }
 
     [TestMethod, CombinatorialData]
@@ -1597,6 +1626,23 @@ public class C
             """.ReplaceLineEndings(Environment.NewLine);
 
         Assert.AreEqual(expected, formatted);
+    }
+}
+
+/// <summary>
+/// Records requests and completes them asynchronously like a real network would.
+/// </summary>
+internal sealed class AsyncRecordingHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler)
+{
+    public ConcurrentQueue<string> RequestedPaths { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        RequestedPaths.Enqueue(request.RequestUri!.AbsolutePath);
+        await Task.Yield();
+        return await base.SendAsync(request, cancellationToken);
     }
 }
 

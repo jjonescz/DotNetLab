@@ -63,16 +63,9 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
                 "Microsoft.CodeAnalysis.Workspaces.UnitTests", // RoslynWorkspaceAccess project produces this assembly
             ];
 
-            var loadTasks = names.Select(async name =>
-            {
-                return (name, recipe: await LoadAssemblyAsync(name));
-            });
+            var recipes = await Task.WhenAll(names.Select(LoadAssemblyAsync));
 
-            await Task.WhenAll(loadTasks);
-
-            return loadTasks
-                .Select(static task => task.Result)
-                .ToFrozenDictionary(static pair => pair.name, static pair => pair.recipe);
+            return recipes.ToFrozenDictionary(static recipe => recipe.Name);
         });
     }
 
@@ -108,13 +101,16 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
                 }
             }
 
+            // Only the Configuration is compiled against the compiler assemblies, avoid downloading them otherwise.
+            var builtInAssemblies = input.Configuration is not null ? await this.builtInAssemblies.Value : null;
+
             CompiledAssembly result;
             using (loaded.LoadContext.EnterContextualReflection())
             {
                 result = await loaded.Compiler.CompileAsync(
                     input,
-                    loaded.Assemblies,
-                    input.Configuration is not null || loaded.Assemblies is null ? await builtInAssemblies.Value : null,
+                    loaded.Assemblies ?? builtInAssemblies,
+                    builtInAssemblies,
                     loaded.LoadContext);
             }
 
@@ -179,15 +175,9 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
         // If they are not loaded from the registry, we will reload the built-in ones.
         // We preload all built-in ones that our Compiler project depends on here
         // (we cannot do that inside the AssemblyLoadContext because of async).
-        var builtInAssembliesLoaded = await builtInAssemblies.Value;
-        var loadTasks = builtInAssembliesLoaded
-            .Where(pair => !assemblies.ContainsKey(pair.Key))
-            .Select(pair => LoadAssemblyAsync(pair.Key));
-        await Task.WhenAll(loadTasks);
-        foreach (var assemblyTask in loadTasks)
+        foreach (var (name, assembly) in await builtInAssemblies.Value)
         {
-            var assembly = assemblyTask.Result;
-            assemblies.TryAdd(assembly.Name, assembly);
+            assemblies.TryAdd(name, assembly);
         }
 
         logger.LogDebug("Available assemblies ({Count}): {Assemblies}",
@@ -204,13 +194,27 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
             Name = name,
             FileName = name + ".dll",
             Data = new(
-                options.Value.LoadAssembliesFromDisk
-                    ? (options.Value.BuiltInAssemblyProvider is { } provider ? await provider(name) : default)
-                    : await assemblyDownloader.DownloadAsync(name),
+                await LoadAssemblyBytesAsync(name),
                 options.Value.AssembliesAreAlwaysInDllFormat ? AssemblyDataFormat.Dll : AssemblyDataFormat.Webcil),
             Source = "Built-in",
             LoadForExecution = false,
         };
+    }
+
+    private async Task<ByteArraySourceUnion> LoadAssemblyBytesAsync(string name)
+    {
+        if (!options.Value.LoadAssembliesFromDisk)
+        {
+            return await assemblyDownloader.DownloadAsync(name);
+        }
+
+        if (options.Value.BuiltInAssemblyProvider is { } provider &&
+            await provider(name) is { IsDefault: false } bytes)
+        {
+            return bytes;
+        }
+
+        return Util.GetAssemblyDiskPath(name);
     }
 
     private async Task<LoadedCompiler> LoadCompilerAsync(bool onlyLoadBuiltInCompiler)
