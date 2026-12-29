@@ -1,5 +1,30 @@
 {
     "version": "2.0.0",
+    // Undocumented but works. VSCode warns that `$dotnet-watch` is not accepted below, that can be ignored.
+    "declares": [
+        // Same as $msCompile except it understands `dotnet watch` output.
+        // Not limited to closedDocuments because VSCode wouldn't clear errors in files opened after they were reported.
+        {
+            "name": "dotnet-watch",
+            "base": "$msCompile",
+            "source": "dotnet watch",
+            "pattern": {
+                // Hot Reload diagnostics are prefixed, e.g., `dotnet watch ❌ [Project] C:\File.cs(1,2): error CS0103: Message`.
+                "regexp": "^\\s*(?:dotnet watch \\S+\\s+(?:\\[[^\\]]+\\]\\s+)*)?(\\S.*?)\\((\\d+(?:,\\d+){0,3})\\)\\s*:\\s+(error|warning|info)\\s+(\\w+)\\s*:\\s*(.*)$",
+                "file": 1,
+                "location": 2,
+                "severity": 3,
+                "code": 4,
+                "message": 5
+            },
+            "background": {
+                "activeOnStart": true,
+                // No file change is reported after a failed build or an exited app, only the next build's restore.
+                "beginsPattern": "^\\s*(?:dotnet watch \\S+\\s+Files? (?:added|updated|deleted): |Restore (?:complete|succeeded) |Determining projects to restore)",
+                "endsPattern": "^\\s*dotnet watch \\S+\\s+(?:Waiting for (?:changes|a file to change before restarting)|Fix the error to continue|Unable to apply changes due to compilation errors|C# and Razor changes applied|Static asset changes applied|No managed code changes to apply)"
+            }
+        }
+    ],
     "tasks": [
         {
             "label": "server: watch",
@@ -21,7 +46,7 @@
                 }
             },
             "isBackground": true,
-            "problemMatcher": "$msCompile",
+            "problemMatcher": "$dotnet-watch",
             "group": {
                 "kind": "build"
             }
@@ -47,7 +72,7 @@
                 }
             },
             "isBackground": true,
-            "problemMatcher": "$msCompile",
+            "problemMatcher": "$dotnet-watch",
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -73,7 +98,7 @@
                 }
             },
             "isBackground": true,
-            "problemMatcher": "$msCompile",
+            "problemMatcher": "$dotnet-watch",
             "group": {
                 "kind": "build"
             }
@@ -99,7 +124,7 @@
                 }
             },
             "isBackground": true,
-            "problemMatcher": "$msCompile",
+            "problemMatcher": "$dotnet-watch",
             "group": {
                 "kind": "build"
             }
