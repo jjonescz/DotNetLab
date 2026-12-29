@@ -5,7 +5,7 @@ namespace DotNetLab;
 /// (see <c>eng/BundledNativeTools.targets</c>). Android only allows executing files from that directory,
 /// and bionic cannot load musl binaries, so they are started via the bundled musl dynamic loader.
 /// </summary>
-internal sealed class AndroidCommandExecutor : ICommandExecutor
+internal sealed class AndroidCommandExecutor(IServiceProvider services) : ICommandExecutor
 {
     private const string LoaderFileName = "libmusl.so";
 
@@ -22,7 +22,7 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
 
     private static readonly Lazy<(string NativeLibraryDir, string LibraryPath)> environment = new(CreateEnvironment);
 
-    private readonly DefaultCommandExecutor inner = new();
+    private readonly DefaultCommandExecutor inner = new(services);
 
     public ICommandExecution Begin() => new Execution(inner.Begin());
 
@@ -61,6 +61,11 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
         public Task<string> AddFileAsync(string fileName, ByteArraySource bytes)
         {
             return inner.AddFileAsync(fileName, bytes);
+        }
+
+        public Task<string> ReadFileAsTextAsync(string fileName)
+        {
+            return inner.ReadFileAsTextAsync(fileName);
         }
 
         public Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)

@@ -15,9 +15,9 @@ public sealed class JitDisassemblerTests
     public required TestContext TestContext { get; set; }
 
     [TestMethod]
-    public async Task AsmDecompilation()
+    public async Task LiveJit()
     {
-        var text = await DisassembleAsync("""
+        var text = await DisassembleAsync(AsmDisassembler.Live, """
             System.Console.WriteLine("Hello");
             """);
         AssertMethodBody(text, "Program.<Main>$(String[])");
@@ -25,9 +25,18 @@ public sealed class JitDisassemblerTests
     }
 
     [TestMethod]
+    public async Task Crossgen()
+    {
+        var text = await DisassembleAsync(AsmDisassembler.Crossgen, """
+            class Program { static int M() => 42; }
+            """);
+        Assert.Contains("Assembly listing for method Program:M()", text);
+    }
+
+    [TestMethod]
     public async Task DisassemblyDoesNotExecuteUserCode()
     {
-        var text = await DisassembleAsync("""
+        var text = await DisassembleAsync(AsmDisassembler.Live, """
             class Program
             {
                 static Program() => throw new System.InvalidOperationException("Must not execute.");
@@ -91,7 +100,7 @@ public sealed class JitDisassemblerTests
         var key = "StateMachineAttribute_" + Guid.NewGuid().ToString("N");
         try
         {
-            var text = await DisassembleAsync($$"""
+            var text = await DisassembleAsync(AsmDisassembler.Live, $$"""
             using System;
             using System.Runtime.CompilerServices;
             class SubmittedAttribute : StateMachineAttribute
@@ -253,7 +262,7 @@ public sealed class JitDisassemblerTests
     [TestMethod]
     public async Task UnsupportedMethodsHaveDiagnostics()
     {
-        var text = await DisassembleAsync("""
+        var text = await DisassembleAsync(AsmDisassembler.Live, """
             using System.Runtime.InteropServices;
             abstract class Program<T>
             {
@@ -305,7 +314,7 @@ public sealed class JitDisassemblerTests
     public async Task ConcurrentDisassemblySessions()
     {
         var texts = await Task.WhenAll(Enumerable.Range(0, 3)
-            .Select(i => Task.Run(() => DisassembleAsync($"class Program {{ static int M() => {40 + i}; }}"))));
+            .Select(i => Task.Run(() => DisassembleAsync(AsmDisassembler.Live, $"class Program {{ static int M() => {40 + i}; }}"))));
         foreach (var text in texts)
         {
             AssertMethodBody(text, "Program.M()");
@@ -554,7 +563,7 @@ public sealed class JitDisassemblerTests
     [DataRow("Release", false)]
     public async Task AsyncAsmDecompilation(string configuration, bool runtimeAsync)
     {
-        var asmText = await DisassembleAsync($$"""
+        var asmText = await DisassembleAsync(AsmDisassembler.Live, $$"""
             #:property Features=$(Features);runtime-async={{(runtimeAsync ? "on" : "off")}}
             #:property Configuration={{configuration}}
 
@@ -589,7 +598,7 @@ public sealed class JitDisassemblerTests
     [DataRow("ValueTask<int>", "return 42;")]
     public async Task RuntimeAsyncBodyIncludesUserCode(string returnType, string returnStatement)
     {
-        var asmText = await DisassembleAsync($$"""
+        var asmText = await DisassembleAsync(AsmDisassembler.Live, $$"""
             #:property Features=$(Features);runtime-async=on
             #:property Configuration=Release
 
@@ -623,7 +632,7 @@ public sealed class JitDisassemblerTests
     [DataRow("interface", "")]
     public async Task RuntimeAsyncInstanceMethods(string typeKind, string modifier)
     {
-        var asmText = await DisassembleAsync($$"""
+        var asmText = await DisassembleAsync(AsmDisassembler.Live, $$"""
             #:property Features=$(Features);runtime-async=on
             #:property Configuration=Release
 
@@ -660,7 +669,7 @@ public sealed class JitDisassemblerTests
     [TestMethod]
     public async Task RuntimeAsyncVoidMethod()
     {
-        var asmText = await DisassembleAsync("""
+        var asmText = await DisassembleAsync(AsmDisassembler.Live, """
             #:property Features=$(Features);runtime-async=on
             using System.Threading.Tasks;
             class Program
@@ -791,21 +800,26 @@ public sealed class JitDisassemblerTests
         return match.Groups["instructions"].Value;
     }
 
-    private async Task<string> DisassembleAsync(string code)
+    private async Task<string> DisassembleAsync(AsmDisassembler disassembler, string code)
     {
-        var services = WorkerServices.CreateTest(TestContext, configureServices: static services =>
+        using var httpMessageHandler = new MockHttpMessageHandler(TestContext);
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler, static services =>
         {
             services.AddScoped<IJitAsmDisassembler, JitAsmDisassembler>();
         });
 
         var compiled = await services.GetRequiredService<CompilerProxy>()
-            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = code }])));
+            .CompileAsync(new(new([new() { FileName = "Input.cs", Text = code }]))
+            {
+                Preferences = CompilationPreferences.Default with { AsmDisassembler = disassembler },
+            });
 
         var diagnosticsText = await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType);
         TestContext.WriteLine(diagnosticsText);
         Assert.AreEqual(string.Empty, diagnosticsText);
 
         var asmText = await compiled.LoadOutputTextAsync("asm");
+        TestContext.WriteLine("ASM:");
         TestContext.WriteLine(asmText);
         Assert.DoesNotContain("JIT disassembler is not available.", asmText);
         Assert.DoesNotContain("Failed to find JIT output.", asmText);

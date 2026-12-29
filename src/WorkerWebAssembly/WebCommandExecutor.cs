@@ -1,16 +1,21 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Collections.Frozen;
 using System.Runtime.Versioning;
 
 namespace DotNetLab;
 
 [SupportedOSPlatform("browser")]
-public sealed class WebCommandExecutor(WebCommandExecutorOptions options) : ICommandExecutor
+public sealed class WebCommandExecutor(IServiceProvider services) : ICommandExecutor
 {
-    public ICommandExecution Begin() => new WebCommandExecution(options);
+    public ICommandExecution Begin() => services.GetRequiredService<WebCommandExecution>();
 }
 
 [SupportedOSPlatform("browser")]
-public sealed class WebCommandExecution(WebCommandExecutorOptions options) : ICommandExecution
+public sealed class WebCommandExecution(
+    ILogger<WebCommandExecution> logger,
+    WebCommandExecutorOptions options)
+    : ICommandExecution
 {
     public async ValueTask DisposeAsync()
     {
@@ -24,10 +29,19 @@ public sealed class WebCommandExecution(WebCommandExecutorOptions options) : ICo
         return await WebAssemblyInterop.AddFileAsync(fileName, bytes.LoadArraySegment());
     }
 
+    public async Task<string> ReadFileAsTextAsync(string fileName)
+    {
+        await WebAssemblyInterop.InitializeAsync;
+        return await WebAssemblyInterop.ReadFileAsTextAsync(fileName);
+    }
+
     public async Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)
     {
         await WebAssemblyInterop.InitializeAsync;
         var files = options.GetFiles(fileName);
+
+        logger.LogDebug("Running command: {FileName} {Arguments}", fileName, arguments ?? []);
+
         var result = await WebAssemblyInterop.RunCommandAsync(
             fileName,
             arguments?.ToArray(),

@@ -43,6 +43,15 @@ export async function removeAddedFiles(): Promise<void> {
     addedFiles.clear();
 }
 
+export async function readFile(file: string): Promise<string> {
+    const vm = await getOrCreateVm();
+    const result = await vm.exec('cat', [file]);
+    if (result.exitCode !== 0) {
+        throw new Error(`Failed to read '${file}': ${result.stderr}`);
+    }
+    return result.stdout;
+}
+
 export async function runCommand(
     file: string,
     args?: readonly string[],

@@ -13,6 +13,11 @@ public interface ICommandExecution : IAsyncDisposable
     Task<string> AddFileAsync(string fileName, ByteArraySource bytes);
 
     /// <param name="fileName">
+    /// Path relative to the execution environment.
+    /// </param>
+    Task<string> ReadFileAsTextAsync(string fileName);
+
+    /// <param name="fileName">
     /// Relative to app output/deployment/wwwroot directory.
     /// </param>
     Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null);

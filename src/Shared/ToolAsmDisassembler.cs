@@ -1,10 +1,15 @@
+using Microsoft.Extensions.Logging;
+
 namespace DotNetLab;
 
-public sealed class ToolAsmDisassembler(ICommandExecutor commandExecutor)
+public sealed class ToolAsmDisassembler(
+    ILogger<ToolAsmDisassembler> logger,
+    ICommandExecutor commandExecutor)
 {
     public async Task<string> DisassembleAsync(MemoryStream peStream, ImmutableArray<AssemblyRecipe> references)
     {
         const string crossgenExecutable = "crossgen2";
+        const string outputFile = "output.asm";
 
         await using var execution = commandExecutor.Begin();
 
@@ -18,10 +23,11 @@ public sealed class ToolAsmDisassembler(ICommandExecutor commandExecutor)
             "--targetarch", "arm64",
             "-O",
             "--parallelism", "1",
-            "--codegenopt", "JitDisasm=Add",
+            "--codegenopt", "JitDisasm=*",
+            "--codegenopt", $"JitStdOutFile={outputFile}",
         ];
 
-        foreach (var reference in references)
+        foreach (var reference in RuntimeAssemblies.All.Concat(references))
         {
             if (!reference.LoadForExecution)
             {
@@ -48,6 +54,8 @@ public sealed class ToolAsmDisassembler(ICommandExecutor commandExecutor)
                 """);
         }
 
-        return result.StandardOutput;
+        logger.LogDebug("Stdout:\n{Stdout}\nStderr:\n{Stderr}", result.StandardOutput, result.StandardError);
+
+        return await execution.ReadFileAsTextAsync(outputFile);
     }
 }
