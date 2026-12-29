@@ -98,7 +98,7 @@ internal sealed class AzDoDownloader(
             };
         }
 
-        async Task<ImmutableArray<LoadedAssembly>> getAssembliesAsync(int buildId)
+        async Task<ImmutableArray<AssemblyRecipe>> getAssembliesAsync(int buildId)
         {
             var artifact = await GetArtifactAsync(
                 buildId: buildId,
@@ -116,7 +116,8 @@ internal sealed class AzDoDownloader(
                     artifactName: artifact.Name,
                     nupkgArtifactPath: nupkgArtifactPath,
                     packageId: info.PackageId,
-                    packageFolder: info.PackageFolder);
+                    packageFolder: info.PackageFolder,
+                    loadForExecution: false);
             }
 
             return await GetAssembliesViaRehydrateAsync(
@@ -124,17 +125,19 @@ internal sealed class AzDoDownloader(
                 artifactName: artifact.Name,
                 files: files,
                 names: info.AssemblyNames.ToHashSet(),
-                rehydratePathContains: info.RehydratePathContains);
+                rehydratePathContains: info.RehydratePathContains,
+                loadForExecution: false);
         }
     }
 
-    private async Task<ImmutableArray<LoadedAssembly>> GetAssembliesViaNupkgAsync(
+    private async Task<ImmutableArray<AssemblyRecipe>> GetAssembliesViaNupkgAsync(
         ArtifactFiles files,
         int buildId,
         string artifactName,
         string nupkgArtifactPath,
         string packageId,
-        string packageFolder)
+        string packageFolder,
+        bool loadForExecution)
     {
         var prefix = $"/{nupkgArtifactPath}/{packageId}.";
         var suffix = ".nupkg";
@@ -151,19 +154,24 @@ internal sealed class AzDoDownloader(
             artifactName: artifactName,
             fileId: nupkgBlob.Id);
 
-        return await NuGetUtil.GetAssembliesFromNupkgAsync(stream, new CompilerNuGetDllFilter(packageFolder), forPackage: nupkgFile.Path);
+        return await NuGetUtil.GetAssembliesFromNupkgAsync(
+            stream,
+            new CompilerNuGetDllFilter(packageFolder),
+            forPackage: nupkgFile.Path,
+            loadForExecution: loadForExecution);
     }
 
-    private async Task<ImmutableArray<LoadedAssembly>> GetAssembliesViaRehydrateAsync(
+    private async Task<ImmutableArray<AssemblyRecipe>> GetAssembliesViaRehydrateAsync(
         int buildId,
         string artifactName,
         ArtifactFiles files,
         HashSet<string> names,
-        string? rehydratePathContains)
+        string? rehydratePathContains,
+        bool loadForExecution)
     {
         var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
 
-        var builder = ImmutableArray.CreateBuilder<LoadedAssembly>();
+        var builder = ImmutableArray.CreateBuilder<AssemblyRecipe>();
 
         var rehydrates = files.Items.Where(f => f.Path.EndsWith("/rehydrate.cmd", StringComparison.Ordinal));
 
@@ -199,11 +207,13 @@ internal sealed class AzDoDownloader(
                         artifactName: artifactName,
                         fileId: fileId);
 
-                    builder.Add(new LoadedAssembly
+                    builder.Add(new AssemblyRecipe
                     {
                         Name = nameString,
-                        Data = bytes,
-                        Format = AssemblyDataFormat.Dll,
+                        FileName = nameString + ".dll",
+                        Data = new(bytes, AssemblyDataFormat.Dll),
+                        Source = $"AzDo: {artifactName} (build {buildId})",
+                        LoadForExecution = loadForExecution,
                     });
 
                     if (names.Count == 0)

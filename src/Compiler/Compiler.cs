@@ -86,8 +86,8 @@ public sealed class Compiler(
 
     public async ValueTask<CompiledAssembly> CompileAsync(
         CompilationInput input,
-        ImmutableDictionary<string, PathOrData>? assemblies,
-        ImmutableDictionary<string, PathOrData>? builtInAssemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? builtInAssemblies,
         AssemblyLoadContext alc)
     {
         if (LastResult is { } cached)
@@ -129,8 +129,8 @@ public sealed class Compiler(
 
     private async ValueTask<LiveCompilationResult> CompileNoCacheAsync(
         CompilationInput compilationInput,
-        ImmutableDictionary<string, PathOrData>? assemblies,
-        ImmutableDictionary<string, PathOrData>? builtInAssemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? builtInAssemblies,
         AssemblyLoadContext alc)
     {
         const string projectName = "TestProject";
@@ -158,7 +158,7 @@ public sealed class Compiler(
 
         // If we have a configuration, compile and execute it.
         ImmutableArray<Diagnostic> configDiagnostics;
-        ImmutableDictionary<string, PathOrData>? compilerAssemblies = null;
+        IReadOnlyDictionary<string, AssemblyRecipe>? compilerAssemblies = null;
         if (compilationInput.Configuration is { } configuration)
         {
             (bool configExecutionSuccess, configDiagnostics) = await executeConfigurationAsync(configuration);
@@ -610,11 +610,16 @@ public sealed class Compiler(
             return (true, diagnostics);
         }
 
-        MetadataReference[] getConfigurationReferences(ImmutableDictionary<string, PathOrData> assemblies)
+        MetadataReference[] getConfigurationReferences(IReadOnlyDictionary<string, AssemblyRecipe> assemblies)
         {
-            return [
+            return
+            [
                 ..references.Metadata,
-                ..assemblies.Values.Select(MetadataReference.LoadFromBytesOrDisk),
+                ..assemblies.Values.Select(static (recipe) =>
+                {
+                    recipe.EnsureDllFormat(WebcilUtil.Instance);
+                    return AssemblyMetadata.CreateFromByteArraySource(recipe.Data.Bytes).GetReference();
+                }),
             ];
         }
 
@@ -1353,7 +1358,7 @@ public sealed class Compiler(
     }
 }
 
-internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResolver> logger, ImmutableArray<RefAssembly> references) : ICSharpCode.Decompiler.Metadata.IAssemblyResolver
+internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResolver> logger, ImmutableArray<AssemblyRecipe> references) : ICSharpCode.Decompiler.Metadata.IAssemblyResolver
 {
     public IDisposable? BeginSnapshot()
     {
@@ -1372,9 +1377,7 @@ internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResol
         {
             if (r.Name.Equals(reference.Name, StringComparison.OrdinalIgnoreCase))
             {
-#pragma warning disable CA2000 // Dispose objects before losing scope - ownership transferred to PEFile
-                var peReader = new PEReader(r.Bytes);
-#pragma warning restore CA2000
+                var peReader = PEReader.FromAssemblyRecipe(r);
                 return new ICSharpCode.Decompiler.Metadata.PEFile(r.FileName, peReader);
             }
         }
@@ -1788,7 +1791,7 @@ internal sealed class LiveCompilationResult(Action dispose) : IDisposable
     /// <summary>
     /// Assemblies used to compile <see cref="CompilationInput.Configuration"/>.
     /// </summary>
-    public required ImmutableDictionary<string, PathOrData>? CompilerAssemblies { get; init; }
+    public required IReadOnlyDictionary<string, AssemblyRecipe>? CompilerAssemblies { get; init; }
 
     /// <summary>
     /// Set to <see langword="null"/> if the default options were used.

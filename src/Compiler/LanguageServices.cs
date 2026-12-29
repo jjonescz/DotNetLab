@@ -664,7 +664,7 @@ internal sealed class LanguageServices : ILanguageServices
                 GetProject(configuration: true).Documents.Any(document => modelUris.TryGetValue(document.Id, out var _)))
             {
                 // Loaded configuration still needs built-in compiler APIs for completion and hover.
-                UseCompilerAssemblies(await compilerAssemblyLoader.LoadBuiltInCompilerAssembliesAsync());
+                UseCompilerAssemblies(await compilerAssemblyLoader.GetBuiltInCompilerAssembliesAsync());
             }
 
             // Modify the main project.
@@ -760,7 +760,7 @@ internal sealed class LanguageServices : ILanguageServices
         }
     }
 
-    private void UseCompilerAssemblies(ImmutableDictionary<string, PathOrData>? compilerAssemblies)
+    private void UseCompilerAssemblies(IReadOnlyDictionary<string, AssemblyRecipe>? compilerAssemblies)
     {
         var project = GetProject(configuration: true);
 
@@ -877,7 +877,7 @@ internal sealed class LanguageServices : ILanguageServices
             // the assemblies we load here anyway to pass them to the compiler as builtInAssemblies).
             if (model.IsConfiguration && compilationResult?.CompilerAssemblies is null)
             {
-                var compilerAssemblies = await compilerAssemblyLoader.LoadBuiltInCompilerAssembliesAsync();
+                var compilerAssemblies = await compilerAssemblyLoader.GetBuiltInCompilerAssembliesAsync();
                 UseCompilerAssemblies(compilerAssemblies);
             }
         }

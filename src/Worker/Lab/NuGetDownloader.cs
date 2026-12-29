@@ -54,10 +54,11 @@ internal static class NuGetUtil
         }
     }
 
-    internal static async Task<ImmutableArray<LoadedAssembly>> GetAssembliesFromNupkgAsync(
+    internal static async Task<ImmutableArray<AssemblyRecipe>> GetAssembliesFromNupkgAsync(
         Stream nupkgStream,
         NuGetDllFilter dllFilter,
         string forPackage,
+        bool loadForExecution,
         Func<string, Task<byte[]>>? readDocumentationAsync = null)
     {
         using var zipArchive = await ZipArchive.CreateAsync(nupkgStream, ZipArchiveMode.Read, leaveOpen: true, entryNameEncoding: null);
@@ -67,6 +68,7 @@ internal static class NuGetUtil
         var fileLookup = loadDocumentation
             ? files.ToDictionary(static file => file, StringComparer.OrdinalIgnoreCase)
             : null;
+        var source = $"NuGet: {forPackage}";
         return files
             .Where(dllFilter.GetFilter(files, forPackage))
             .Select(file =>
@@ -76,38 +78,41 @@ internal static class NuGetUtil
                 var buffer = new byte[entry.Length];
                 entryStream.ReadExactly(buffer);
 
-                Func<Task<ImmutableArray<byte>>>? documentationLoader = null;
+                ByteArraySource? documentation = null;
                 string? documentationPath;
                 if (fileLookup?.TryGetValue(
                     documentationPath = Path.ChangeExtension(file, ".xml"),
                     out var documentationFile) == true)
                 {
-                    documentationLoader = readDocumentationAsync == null
+                    documentation = readDocumentationAsync == null
                         ? null
-                        : new Func<Task<ImmutableArray<byte>>>(async () =>
+                        : new(new Func<Task<ImmutableArray<byte>>>(async () =>
                             ImmutableCollectionsMarshal.AsImmutableArray(
                                 await readDocumentationAsync(documentationFile)))
                             // On failure, we return an empty doc which roslyn caches,
                             // hence we can memoize even failures (retries would not be useful).
-                            .Memoize();
+                            .Memoize());
                 }
 
-                return new LoadedAssembly()
+                return new AssemblyRecipe
                 {
+                    FileName = file,
                     Name = Path.GetFileNameWithoutExtension(file),
-                    Data = ImmutableCollectionsMarshal.AsImmutableArray(buffer),
-                    DocumentationLoader = documentationLoader,
-                    Format = AssemblyDataFormat.Dll,
+                    Data = new(buffer, AssemblyDataFormat.Dll),
+                    Documentation = documentation,
+                    Source = source,
+                    LoadForExecution = loadForExecution,
                 };
             })
             .ToImmutableArray();
     }
 
-    internal static async Task<ImmutableArray<LoadedAssembly>> GetAssembliesFromNupkgAsync(
+    internal static async Task<ImmutableArray<AssemblyRecipe>> GetAssembliesFromNupkgAsync(
         ZipDirectoryReader reader,
         ZipDirectory zipDirectory,
         NuGetDllFilter dllFilter,
         string forPackage,
+        bool loadForExecution,
         Func<string, Task<byte[]>>? readDocumentationAsync = null)
     {
         var files = zipDirectory.Entries.Select(static e => e.GetName());
@@ -121,31 +126,36 @@ internal static class NuGetUtil
         var assemblyEntries = zipDirectory.Entries
             .Where(entry => filter(entry.GetName()))
             .ToArray();
+        var source = $"NuGet: {forPackage}";
         return await assemblyEntries
             .SelectAsArrayAsync(async entry =>
             {
                 var bytes = await reader.ReadFileDataAsync(zipDirectory, entry);
 
-                Func<Task<ImmutableArray<byte>>>? documentationLoader = null;
-                string? documentationPath = Path.ChangeExtension(entry.GetName(), ".xml");
+                var name = entry.GetName();
+
+                ByteArraySource? documentation = null;
+                string? documentationPath = Path.ChangeExtension(name, ".xml");
                 if (entries?.TryGetValue(documentationPath, out var documentationEntry) == true)
                 {
-                    documentationLoader = readDocumentationAsync == null
+                    documentation = readDocumentationAsync == null
                         ? null
-                        : new Func<Task<ImmutableArray<byte>>>(async () =>
+                        : new(new Func<Task<ImmutableArray<byte>>>(async () =>
                             ImmutableCollectionsMarshal.AsImmutableArray(
                                 await readDocumentationAsync(documentationEntry.GetName())))
                             // On failure, we return an empty doc which roslyn caches,
                             // hence we can memoize even failures (retries would not be useful).
-                            .Memoize();
+                            .Memoize());
                 }
 
-                return new LoadedAssembly()
+                return new AssemblyRecipe
                 {
-                    Name = Path.GetFileNameWithoutExtension(entry.GetName()),
-                    Data = ImmutableCollectionsMarshal.AsImmutableArray(bytes),
-                    DocumentationLoader = documentationLoader,
-                    Format = AssemblyDataFormat.Dll,
+                    FileName = name,
+                    Name = Path.GetFileNameWithoutExtension(name),
+                    Data = new(bytes, AssemblyDataFormat.Dll),
+                    Documentation = documentation,
+                    Source = source,
+                    LoadForExecution = loadForExecution,
                 };
             });
     }
@@ -595,7 +605,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         var lookup = dependencies.Value.ToDictionary(static d => d.PackageId);
 
         // Download DLLs.
-        var results = await Task.WhenAll(resolved.Select(async Task<(IEnumerable<RefAssembly> References, IEnumerable<RefAssembly> Analyzers)?> (package) =>
+        var results = await Task.WhenAll(resolved.Select(async Task<(ImmutableArray<AssemblyRecipe> Assemblies, ImmutableArray<AssemblyRecipe> Analyzers)?> (package) =>
         {
             var depTask = (await dependencyInfos.FirstOrDefaultAsync(
                 async p => p.Value is { } depTask &&
@@ -609,8 +619,8 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                 return null;
             }
 
-            ImmutableArray<LoadedAssembly> loadedAssemblies;
-            ImmutableArray<LoadedAssembly> loadedAnalyzers = [];
+            ImmutableArray<AssemblyRecipe> assemblies;
+            ImmutableArray<AssemblyRecipe> analyzers = [];
 
             try
             {
@@ -622,13 +632,13 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                         ?? throw new InvalidOperationException($"Download info of '{dep.Id}@{dep.Version}' not found."));
                 }
 
-                var packageDependency = GetOrCreatePackageDependency(identity, dllFilter, resultFactory);
-                loadedAssemblies = await packageDependency.Assemblies.Value;
+                var packageDependency = GetOrCreatePackageDependency(identity, dllFilter, loadForExecution, resultFactory);
+                assemblies = await packageDependency.Assemblies.Value;
 
                 if (analyzerFilter is not null)
                 {
-                    var analyzerDependency = GetOrCreatePackageDependency(identity, analyzerFilter, resultFactory);
-                    loadedAnalyzers = await analyzerDependency.Assemblies.Value;
+                    var analyzerDependency = GetOrCreatePackageDependency(identity, analyzerFilter, loadForExecution: false, resultFactory);
+                    analyzers = await analyzerDependency.Assemblies.Value;
                 }
             }
             catch (Exception ex)
@@ -640,18 +650,12 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
 
             string source = $"NuGet: {dep.DownloadUri}";
 
-            return (
-                References: loadedAssemblies.Select(loadedAssembly => ToRefAssembly(loadedAssembly, source, loadForExecution)),
-                Analyzers: loadedAnalyzers.Select(loadedAssembly => ToRefAssembly(loadedAssembly, source, loadForExecution: false)));
+            return (assemblies, analyzers);
         }));
 
         var loaded = results.Where(static r => r.HasValue).Select(static r => r.GetValueOrDefault());
-        var assemblies = loaded
-            .SelectMany(static r => r.References)
-            .ToImmutableArray();
-        var analyzers = loaded
-            .SelectMany(static r => r.Analyzers)
-            .ToImmutableArray();
+        var assemblies = loaded.SelectManyAsArray(static r => r.Assemblies);
+        var analyzers = loaded.SelectManyAsArray(static r => r.Analyzers);
 
         return new()
         {
@@ -659,20 +663,6 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             Analyzers = analyzers,
             Errors = getErrors(),
         };
-
-        static RefAssembly ToRefAssembly(LoadedAssembly loadedAssembly, string source, bool loadForExecution)
-        {
-            return new()
-            {
-                Name = loadedAssembly.Name,
-                FileName = loadedAssembly.Name + ".dll",
-                Bytes = loadedAssembly.DataAsDll,
-                Documentation = loadedAssembly.Documentation,
-                DocumentationLoader = loadedAssembly.DocumentationLoader,
-                Source = source,
-                LoadForExecution = loadForExecution,
-            };
-        }
 
         void addError(NuGetDependency dependency, string message)
         {
@@ -762,7 +752,8 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
     public async Task<PackageDependency> DownloadAsync(
         string packageId,
         VersionRange range,
-        NuGetDllFilter dllFilter)
+        NuGetDllFilter dllFilter,
+        bool loadForExecution)
     {
         var sourceStates = new ConcurrentDictionary<SourceRepository, NuGetSourceState>();
         SourceRepository? repository;
@@ -795,7 +786,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
             exactVersion = result.Version!;
         }
 
-        return Download(packageId, repository, exactVersion, dllFilter, sourceStates: sourceStates);
+        return Download(packageId, repository, exactVersion, dllFilter, loadForExecution, sourceStates: sourceStates);
     }
 
     public PackageDependency Download(
@@ -803,12 +794,13 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         SourceRepository? repository,
         NuGetVersion version,
         NuGetDllFilter dllFilter,
+        bool loadForExecution,
         Func<Task<string?>>? fallbackFeedUrl = null,
         ConcurrentDictionary<SourceRepository, NuGetSourceState>? sourceStates = null)
     {
         sourceStates ??= new();
         var packageIdentity = new PackageIdentity(packageId, version);
-        return GetOrCreatePackageDependency(packageIdentity, dllFilter, async () =>
+        return GetOrCreatePackageDependency(packageIdentity, dllFilter, loadForExecution, async () =>
         {
             var repos = repository is { } r
                 ? AsyncEnumerable.Create(r)
@@ -839,12 +831,16 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
         }
     }
 
-    private PackageDependency GetOrCreatePackageDependency(PackageIdentity packageIdentity, NuGetDllFilter dllFilter, Func<Task<NuGetDownloadablePackageResult>> resultFactory)
+    private PackageDependency GetOrCreatePackageDependency(
+        PackageIdentity packageIdentity,
+        NuGetDllFilter dllFilter,
+        bool loadForExecution,
+        Func<Task<NuGetDownloadablePackageResult>> resultFactory)
     {
         var key = new PackageKey { PackageIdentity = packageIdentity, DllFilter = dllFilter };
         return packageCache.GetOrAdd(key, _ =>
         {
-            var package = new NuGetDownloadablePackage(dllFilter, resultFactory);
+            var package = new NuGetDownloadablePackage(dllFilter, loadForExecution, resultFactory);
             return new PackageDependency
             {
                 Info = new(package.GetInfoAsync),
@@ -926,7 +922,11 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
     {
         if (specifier is CompilerVersionSpecifier.NuGetLatest)
         {
-            return await DownloadAsync(info.PackageId, VersionRange.Any, new CompilerNuGetDllFilter(info.PackageFolder));
+            return await DownloadAsync(
+                info.PackageId,
+                VersionRange.Any,
+                new CompilerNuGetDllFilter(info.PackageFolder),
+                loadForExecution: false);
         }
         else if (specifier is CompilerVersionSpecifier.NuGet nuGetSpecifier)
         {
@@ -935,6 +935,7 @@ internal sealed class NuGetDownloader : ICompilerDependencyResolver
                 null,
                 nuGetSpecifier.Version,
                 new CompilerNuGetDllFilter(info.PackageFolder),
+                loadForExecution: false,
                 fallbackFeedUrl: async () =>
                 {
                     if (!VersionUtil.TryGetBuildNumberFromVersionNumber(nuGetSpecifier.Version.ToString(), out var buildNumber))
@@ -1386,6 +1387,7 @@ internal sealed class LibNuGetDllFilter(ILogger<LibNuGetDllFilter> logger, NuGet
 
 internal sealed class NuGetDownloadablePackage(
     NuGetDllFilter dllFilter,
+    bool loadForExecution,
     Func<Task<NuGetDownloadablePackageResult>> resultFactory)
 {
     private readonly AsyncLazy<NuGetDownloadablePackageResult> result = new(resultFactory);
@@ -1428,17 +1430,18 @@ internal sealed class NuGetDownloadablePackage(
         };
     }
 
-    public async Task<ImmutableArray<LoadedAssembly>> GetAssembliesAsync()
+    public async Task<ImmutableArray<AssemblyRecipe>> GetAssembliesAsync()
     {
         var result = await this.result;
         string forPackage = $"{result.DependencyInfo.Id}@{result.DependencyInfo.Version}";
-        if (await result.TryUseRangeRequestsAsync<ImmutableArray<LoadedAssembly>>(async (zipReader, zipDirectory) =>
+        if (await result.TryUseRangeRequestsAsync<ImmutableArray<AssemblyRecipe>>(async (zipReader, zipDirectory) =>
             await NuGetUtil.GetAssembliesFromNupkgAsync(
                 zipReader,
                 zipDirectory,
                 dllFilter,
                 forPackage,
-                result.ReadZipFileAsync)) is ImmutableArray<LoadedAssembly> assemblies)
+                loadForExecution,
+                result.ReadZipFileAsync)) is ImmutableArray<AssemblyRecipe> assemblies)
         {
             return assemblies;
         }
@@ -1450,6 +1453,7 @@ internal sealed class NuGetDownloadablePackage(
             nupkgStream,
             dllFilter,
             forPackage,
+            loadForExecution,
             result.ReadNupkgFileAsync);
     }
 }

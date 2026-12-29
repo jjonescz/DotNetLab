@@ -2,5 +2,5 @@
 
 public interface IJitAsmDisassembler
 {
-    string Disassemble(MemoryStream emitStream, ImmutableArray<RefAssembly> references);
+    string Disassemble(MemoryStream emitStream, ImmutableArray<AssemblyRecipe> references);
 }

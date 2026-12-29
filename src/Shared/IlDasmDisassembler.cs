@@ -11,11 +11,7 @@ public sealed class IlDasmDisassembler(ICommandExecutor commandExecutor)
 
         await using var execution = commandExecutor.Begin();
 
-        var inputFilePath = await execution.AddFileAsync(
-            fileName: "input.dll",
-            arg: peStream,
-            bytes: static s => s.TryGetBuffer(out var buffer) ? buffer : s.ToArray(),
-            stream: static s => { s.Position = 0; return s; });
+        var inputFilePath = await execution.AddFileAsync("input.dll", new(peStream));
 
         List<string> arguments = ["-utf8"];
         arguments.AddRange(customAttributeMode switch

@@ -28,6 +28,7 @@ public sealed class NuGetDownloaderTests
             package,
             new SingleLevelNuGetDllFilter("lib", 2),
             "Test@1.0.0",
+            loadForExecution: false,
             path =>
             {
                 package.Position = 0;
@@ -41,7 +42,7 @@ public sealed class NuGetDownloaderTests
 
         var assembly = assemblies.Should().ContainSingle().Which;
         assembly.Name.Should().Be("Test");
-        var documentation = await assembly.DocumentationLoader!();
+        var documentation = await assembly.Documentation!.LoadAsync();
         Encoding.UTF8.GetString(documentation.AsSpan()).Should().Be("documentation");
     }
 
@@ -52,18 +53,14 @@ public sealed class NuGetDownloaderTests
         var assembly = RefAssemblies.All[0];
         var references = RefAssemblyMetadata.Create(
         [
-            new()
+            assembly with
             {
-                Name = assembly.Name,
-                FileName = assembly.FileName,
-                Bytes = assembly.Bytes,
-                Source = "Test",
-                DocumentationLoader = () =>
+                Documentation = new(new Func<Task<ImmutableArray<byte>>>(() =>
                 {
                     loaded = true;
                     return Task.FromResult(ImmutableCollectionsMarshal.AsImmutableArray(
                         "<doc><members /></doc>"u8.ToArray()));
-                },
+                })),
             },
         ]);
 
@@ -79,20 +76,16 @@ public sealed class NuGetDownloaderTests
         var assembly = RefAssemblies.All[0];
         var references = RefAssemblyMetadata.Create(
         [
-            new()
+            assembly with
             {
-                Name = assembly.Name,
-                FileName = assembly.FileName,
-                Bytes = assembly.Bytes,
-                Source = "Test",
-                DocumentationLoader = new Func<Task<ImmutableArray<byte>>>(() =>
+                Documentation = new(new Func<Task<ImmutableArray<byte>>>(() =>
                 {
                     attempts++;
                     return attempts == 1
                         ? Task.FromException<ImmutableArray<byte>>(new IOException("Failed to load docs."))
                         : Task.FromResult(ImmutableCollectionsMarshal.AsImmutableArray(
                             "<doc><members /></doc>"u8.ToArray()));
-                }).Memoize(),
+                }).Memoize()),
             },
         ]);
 
@@ -116,14 +109,10 @@ public sealed class NuGetDownloaderTests
         var assembly = RefAssemblies.All[0];
         var references = RefAssemblyMetadata.Create(
         [
-            new()
+            assembly with
             {
-                Name = assembly.Name,
-                FileName = assembly.FileName,
-                Bytes = assembly.Bytes,
-                Source = "Test",
-                DocumentationLoader = () =>
-                    Task.FromException<ImmutableArray<byte>>(new TaskCanceledException("Package request timed out.")),
+                Documentation = new(new Func<Task<ImmutableArray<byte>>>(() =>
+                    Task.FromException<ImmutableArray<byte>>(new TaskCanceledException("Package request timed out.")))),
             },
         ]);
 
@@ -153,12 +142,13 @@ public sealed class NuGetDownloaderTests
             directory,
             new SingleLevelNuGetDllFilter("lib", 2),
             "Test@1.0.0",
+            loadForExecution: false,
             _ => Task.FromResult(Encoding.UTF8.GetBytes("documentation")));
 
         reader.IsDisposed.Should().BeFalse();
         reader.Dispose();
         var assembly = assemblies.Should().ContainSingle().Which;
-        var documentation = await assembly.DocumentationLoader!();
+        var documentation = await assembly.Documentation!.LoadAsync();
         Encoding.UTF8.GetString(documentation.AsSpan()).Should().Be("documentation");
     }
 
@@ -181,13 +171,14 @@ public sealed class NuGetDownloaderTests
             directory,
             new SingleLevelNuGetDllFilter("lib", 2),
             "Test@1.0.0",
+            loadForExecution: false,
             path =>
             {
                 actualPath = path;
                 return Task.FromResult(Encoding.UTF8.GetBytes("documentation"));
             });
 
-        await assemblies.Single().DocumentationLoader!();
+        await assemblies.Single().Documentation!.LoadAsync();
         actualPath.Should().Be("lib/net11.0/Test.XML");
     }
 
@@ -210,16 +201,17 @@ public sealed class NuGetDownloaderTests
             directory,
             new SingleLevelNuGetDllFilter("lib", 2),
             "Test@1.0.0",
+            loadForExecution: false,
             _ =>
             {
                 Interlocked.Increment(ref attempts);
                 return Task.FromResult(Encoding.UTF8.GetBytes("documentation"));
             });
-        var loader = assemblies.Should().ContainSingle().Which.DocumentationLoader!;
+        var loader = assemblies.Should().ContainSingle().Which.Documentation!;
 
-        var results = await Task.WhenAll(loader(), loader());
+        var results = await Task.WhenAll(loader.LoadAsync(), loader.LoadAsync());
         Encoding.UTF8.GetString(results[0].AsSpan()).Should().Be("documentation");
-        await loader();
+        await loader.LoadAsync();
 
         attempts.Should().Be(1);
     }
@@ -243,16 +235,17 @@ public sealed class NuGetDownloaderTests
             directory,
             new SingleLevelNuGetDllFilter("lib", 2),
             "Test@1.0.0",
+            loadForExecution: false,
             _ =>
             {
                 return Interlocked.Increment(ref attempts) == 1
                     ? Task.FromException<byte[]>(new IOException("Failed to load docs."))
                     : Task.FromResult(Encoding.UTF8.GetBytes("documentation"));
             });
-        var loader = assemblies.Should().ContainSingle().Which.DocumentationLoader!;
+        var loader = assemblies.Should().ContainSingle().Which.Documentation!;
 
-        await FluentActions.Invoking(loader).Should().ThrowAsync<IOException>();
-        await FluentActions.Invoking(loader).Should().ThrowAsync<IOException>();
+        await FluentActions.Invoking(loader.LoadAsync).Should().ThrowAsync<IOException>();
+        await FluentActions.Invoking(loader.LoadAsync).Should().ThrowAsync<IOException>();
         attempts.Should().Be(1);
     }
 

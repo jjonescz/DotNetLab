@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using System.Reflection.Metadata;
 using System.Runtime.ExceptionServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
 namespace DotNetLab;
@@ -13,7 +12,7 @@ public static class Executor
 {
     public static async Task<string> ExecuteAsync(
         MemoryStream emitStream,
-        ImmutableArray<RefAssembly> assemblies,
+        ImmutableArray<AssemblyRecipe> assemblies,
         Func<object?, string>? formatScriptReturnValue = null)
     {
         var alc = new ExecutorLoader(assemblies);
@@ -208,7 +207,7 @@ public static class Executor
     public static async Task<string> RenderComponentToHtmlAsync(
         MemoryStream emitStream,
         string componentTypeName,
-        ImmutableArray<RefAssembly> assemblies)
+        ImmutableArray<AssemblyRecipe> assemblies)
     {
         var alc = new ExecutorLoader(assemblies);
         try
@@ -255,12 +254,12 @@ public static class Executor
     }
 }
 
-public sealed class ExecutorLoader(ImmutableArray<RefAssembly> assemblies) : AssemblyLoadContext(nameof(ExecutorLoader), isCollectible: true)
+public sealed class ExecutorLoader(ImmutableArray<AssemblyRecipe> assemblies) : AssemblyLoadContext(nameof(ExecutorLoader), isCollectible: true)
 {
     private readonly Dictionary<string, Assembly> loadedAssemblies = new();
-    private readonly IReadOnlyDictionary<string, ImmutableArray<byte>> lookup = assemblies
-        .Where(a => a.LoadForExecution)
-        .ToDictionary(a => a.Name, a => a.Bytes);
+    private readonly IReadOnlyDictionary<string, AssemblyRecipe> lookup = assemblies
+        .Where(static a => a.LoadForExecution)
+        .ToDictionary(static a => a.Name);
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
@@ -271,10 +270,10 @@ public sealed class ExecutorLoader(ImmutableArray<RefAssembly> assemblies) : Ass
                 return loaded;
             }
 
-            if (lookup.TryGetValue(name, out var bytes))
+            if (lookup.TryGetValue(name, out var recipe))
             {
-                var array = ImmutableCollectionsMarshal.AsArray(bytes)!;
-                loaded = LoadFromStream(new MemoryStream(array));
+                Debug.Assert(recipe.Data.Format == AssemblyDataFormat.Dll);
+                loaded = this.LoadFromByteArraySource(recipe.Data.Bytes);
                 loadedAssemblies.Add(name, loaded);
                 return loaded;
             }

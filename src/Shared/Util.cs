@@ -33,6 +33,21 @@ public static partial class Util
         }
     }
 
+    extension(AssemblyLoadContext alc)
+    {
+        public Assembly LoadFromByteArraySource(ByteArraySource source)
+        {
+            if (source.TryGetFilePath() is { } filePath)
+            {
+                return alc.LoadFromAssemblyPath(filePath);
+            }
+
+            var stream = source.OpenRead(out var shouldDispose);
+            using var _ = shouldDispose ? stream : null;
+            return alc.LoadFromStream(stream);
+        }
+    }
+
     extension(CompiledFileOutput output)
     {
         public string ShortLabel => output.Label switch
@@ -533,6 +548,19 @@ public static partial class Util
             results.Add(await selector(item));
         }
         return results.DrainToImmutable();
+    }
+
+    public static ImmutableArray<TResult> SelectManyAsArray<T, TResult>(this IEnumerable<T> source, Func<T, ImmutableArray<TResult>> selector)
+    {
+        var results = ImmutableArray.CreateBuilder<TResult>();
+        foreach (var item in source)
+        {
+            foreach (var subitem in selector(item))
+            {
+                results.Add(subitem);
+            }
+        }
+        return results.ToImmutable();
     }
 
     public static Func<Task<T>> Memoize<T>(this Func<Task<T>> loader)

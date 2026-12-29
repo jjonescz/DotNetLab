@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using System.Collections.Frozen;
 
 namespace DotNetLab.Lab;
 
@@ -160,27 +161,24 @@ public interface ICompilerDependencyResolver
 
 internal sealed class BuiltInCompilerProvider : ICompilerDependencyResolver
 {
-    private readonly ImmutableDictionary<CompilerKind, PackageDependency> builtIn = LoadBuiltIn();
+    private readonly FrozenDictionary<CompilerKind, PackageDependency> builtIn = LoadBuiltIn();
 
-    private static ImmutableDictionary<CompilerKind, PackageDependency> LoadBuiltIn()
+    private static FrozenDictionary<CompilerKind, PackageDependency> LoadBuiltIn()
     {
-        return ImmutableDictionary.CreateRange(Enum.GetValues<CompilerKind>()
-            .Select(kind => KeyValuePair.Create(kind, createOne(kind))));
-
-        static PackageDependency createOne(CompilerKind compilerKind)
+        return Enum.GetValues<CompilerKind>().ToFrozenDictionary(static kind => kind, static kind =>
         {
             var specifier = new CompilerVersionSpecifier.BuiltIn();
-            var info = CompilerInfo.For(compilerKind);
-            return new()
+            var info = CompilerInfo.For(kind);
+            return new PackageDependency
             {
                 Info = new(() => Task.FromResult(new PackageDependencyInfo(assemblyName: info.AssemblyNames[0],
                     versionLink: (d) => SimpleNuGetUtil.TryGetPackageDetailUrl(packageId: info.PackageId, version: d.Version, feedUrl: SimpleNuGetUtil.DotNetToolsFeedUrl))
                 {
                     Configuration = BuildConfiguration.Release,
                 })),
-                Assemblies = new(() => Task.FromResult(ImmutableArray<LoadedAssembly>.Empty)),
+                Assemblies = new(() => Task.FromResult(ImmutableArray<AssemblyRecipe>.Empty)),
             };
-        }
+        });
     }
 
     public PackageDependency GetBuiltInDependency(CompilerKind compilerKind)
@@ -213,5 +211,5 @@ internal sealed class CompilerDependencyUserInput
 public sealed class PackageDependency
 {
     public required Lazy<Task<PackageDependencyInfo>> Info { get; init; }
-    public required Lazy<Task<ImmutableArray<LoadedAssembly>>> Assemblies { get; init; }
+    public required Lazy<Task<ImmutableArray<AssemblyRecipe>>> Assemblies { get; init; }
 }

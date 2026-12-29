@@ -52,5 +52,5 @@ public interface IFileInfo
     bool Exists { get; }
     string FullName { get; }
 
-    ValueTask<PathOrData> GetPathOrDataAsync();
+    ValueTask<ByteArraySourceUnion> GetBytesAsync();
 }

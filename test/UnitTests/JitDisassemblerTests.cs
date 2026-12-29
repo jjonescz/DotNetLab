@@ -763,7 +763,7 @@ public sealed class JitDisassemblerTests
         var options = new CSharpParseOptions(LanguageVersion.Preview)
             .WithFeatures([new("runtime-async", runtimeAsync ? "on" : "off")]);
         var tree = CSharpSyntaxTree.ParseText(code, options);
-        var references = RefAssemblies.All.Select(r => MetadataReference.CreateFromImage(r.Bytes))
+        var references = RefAssemblies.All.Select(static r => AssemblyMetadata.CreateFromByteArraySource(r.Data.Bytes).GetReference())
             .Append(MetadataReference.CreateFromFile(typeof(GenericArgumentsAttribute).Assembly.Location));
         var compilation = CSharpCompilation.Create("Disassembly_" + Guid.NewGuid().ToString("N"), [tree], references,
             new(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));

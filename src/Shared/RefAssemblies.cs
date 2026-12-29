@@ -13,9 +13,9 @@ public static class RefAssemblies
         typeof(SharedSystemDocumentation).Assembly,
     ];
 
-    private static readonly Lazy<ImmutableArray<RefAssembly>> all = new(GetAll);
+    private static readonly Lazy<ImmutableArray<AssemblyRecipe>> all = new(GetAll);
 
-    private static ImmutableArray<RefAssembly> GetAll()
+    private static ImmutableArray<AssemblyRecipe> GetAll()
     {
         var assembly = typeof(RefAssemblies).Assembly;
         var names = assembly.GetManifestResourceNames();
@@ -27,7 +27,7 @@ public static class RefAssemblies
                 static resource => resource.ResourceName,
                 static resource => resource.ResourceAssembly,
                 StringComparer.Ordinal);
-        var builder = ImmutableArray.CreateBuilder<RefAssembly>(names.Length);
+        var builder = ImmutableArray.CreateBuilder<AssemblyRecipe>(names.Length);
 
         foreach (var name in names)
         {
@@ -38,11 +38,6 @@ public static class RefAssemblies
                 continue;
             }
 
-            using var stream = assembly.GetManifestResourceStream(name)
-                ?? throw new InvalidOperationException($"Did not find resource '{name}'.");
-            var bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes, 0, bytes.Length);
-
             string documentationResourceName = documentationResourcePrefix + name;
             documentationResources.TryGetValue(documentationResourceName, out var documentationResourceAssembly);
 
@@ -50,19 +45,19 @@ public static class RefAssemblies
             {
                 Name = name,
                 FileName = name + ".dll",
-                Bytes = ImmutableCollectionsMarshal.AsImmutableArray(bytes),
-                DocumentationResourceName = documentationResourceAssembly is not null
-                    ? documentationResourceName
+                Data = new(new EmbeddedResource(name, assembly), AssemblyDataFormat.Dll),
+                Documentation = documentationResourceAssembly is not null
+                    ? new(new EmbeddedResource(documentationResourceName, documentationResourceAssembly))
                     : null,
-                DocumentationResourceAssembly = documentationResourceAssembly,
                 Source = "Built-in",
+                LoadForExecution = false,
             });
         }
 
         return builder.DrainToImmutable();
     }
 
-    public static ImmutableArray<RefAssembly> All => all.Value;
+    public static ImmutableArray<AssemblyRecipe> All => all.Value;
 
     /// <returns>
     /// TFM like <c>net10.0</c>.
@@ -81,29 +76,6 @@ public static class RefAssemblies
             }
         }
     }
-}
-
-public readonly struct RefAssembly
-{
-    public required string Name { get; init; }
-    public required string FileName { get; init; }
-    public required ImmutableArray<byte> Bytes { get; init; }
-
-    public ImmutableArray<byte> Documentation { get; init; }
-    public string? DocumentationResourceName { get; init; }
-    public Assembly? DocumentationResourceAssembly { get; init; }
-    public Func<Task<ImmutableArray<byte>>>? DocumentationLoader { get; init; }
-
-    /// <summary>
-    /// Where does this assembly come from.
-    /// </summary>
-    public required string Source { get; init; }
-
-    /// <summary>
-    /// Whether to load the assembly when executing the code.
-    /// Otherwise it is only used during compilation.
-    /// </summary>
-    public bool LoadForExecution { get; init; }
 }
 
 public interface IRefAssemblyDownloader

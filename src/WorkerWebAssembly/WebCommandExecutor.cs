@@ -18,14 +18,10 @@ public sealed class WebCommandExecution(WebCommandExecutorOptions options) : ICo
         await WebAssemblyInterop.RemoveAddedFilesAsync();
     }
 
-    public async Task<string> AddFileAsync<T>(
-        string fileName,
-        T arg,
-        Func<T, ArraySegment<byte>> bytes,
-        Func<T, Stream> stream)
+    public async Task<string> AddFileAsync(string fileName, ByteArraySource bytes)
     {
         await WebAssemblyInterop.InitializeAsync;
-        return await WebAssemblyInterop.AddFileAsync(fileName, bytes(arg));
+        return await WebAssemblyInterop.AddFileAsync(fileName, bytes.LoadArraySegment());
     }
 
     public async Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)

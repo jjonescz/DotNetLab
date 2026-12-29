@@ -58,13 +58,9 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
     {
         public ValueTask DisposeAsync() => inner.DisposeAsync();
 
-        public Task<string> AddFileAsync<T>(
-            string fileName,
-            T arg,
-            Func<T, ArraySegment<byte>> bytes,
-            Func<T, Stream> stream)
+        public Task<string> AddFileAsync(string fileName, ByteArraySource bytes)
         {
-            return inner.AddFileAsync(fileName, arg, bytes, stream);
+            return inner.AddFileAsync(fileName, bytes);
         }
 
         public Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)

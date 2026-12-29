@@ -16,17 +16,15 @@ public sealed class DefaultCommandExecution(
 {
     public async ValueTask DisposeAsync() { workDirDisposable.Dispose(); }
 
-    public async Task<string> AddFileAsync<T>(
-        string fileName,
-        T arg,
-        Func<T, ArraySegment<byte>> bytes,
-        Func<T, Stream> stream)
+    public async Task<string> AddFileAsync(string fileName, ByteArraySource bytes)
     {
         var fullPath = Path.Join(workDir.FullName, fileName);
 
         using (var fileStream = File.OpenWrite(fullPath))
         {
-            await stream(arg).CopyToAsync(fileStream);
+            var stream = bytes.OpenRead(out var shouldDispose);
+            using var _ = shouldDispose ? stream : null;
+            await stream.CopyToAsync(fileStream);
         }
 
         return fullPath;

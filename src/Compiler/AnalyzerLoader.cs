@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
-using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
 namespace DotNetLab;
@@ -38,7 +37,7 @@ internal static class AnalyzerLoader
 
     public static AnalyzerReference Load(
         AssemblyLoadContext alc,
-        ImmutableArray<RefAssembly> analyzerAssemblies,
+        ImmutableArray<AssemblyRecipe> analyzerAssemblies,
         bool runAnalyzers,
         ILogger logger,
         out ImmutableArray<Diagnostic> diagnostics)
@@ -54,7 +53,7 @@ internal static class AnalyzerLoader
         var codeFixes = ImmutableArray.CreateBuilder<CodeFixProvider>();
         var diagnosticBuilder = ImmutableArray.CreateBuilder<Diagnostic>();
 
-        var loaded = new List<(Assembly Assembly, RefAssembly Analyzer)>();
+        var loaded = new List<(Assembly Assembly, AssemblyRecipe Analyzer)>();
 
         foreach (var analyzer in analyzerAssemblies)
         {
@@ -140,9 +139,9 @@ internal static class AnalyzerLoader
             analyzers.DrainToImmutable(), generators.DrainToImmutable(), codeFixes.DrainToImmutable());
     }
 
-    private static Assembly GetOrLoadAssembly(AssemblyLoadContext alc, RefAssembly analyzer)
+    private static Assembly GetOrLoadAssembly(AssemblyLoadContext alc, AssemblyRecipe analyzer)
     {
-        if (!TryReadAssemblyIdentity(analyzer.Bytes, out var incomingVersion, out var incomingModuleVersionId))
+        if (!TryReadAssemblyIdentity(analyzer, out var incomingVersion, out var incomingModuleVersionId))
         {
             throw new InvalidOperationException($"Analyzer '{analyzer.Name}' does not contain valid assembly metadata.");
         }
@@ -176,22 +175,16 @@ internal static class AnalyzerLoader
                 $"Analyzer '{analyzer.Name}' has a different version ({incomingVersion}) than the already loaded assembly ({sameName.GetName().Version}).");
         }
 
-        return alc.LoadFromStream(new MemoryStream(ImmutableCollectionsMarshal.AsArray(analyzer.Bytes)!));
+        analyzer.EnsureDllFormat(WebcilUtil.Instance);
+        return alc.LoadFromByteArraySource(analyzer.Data.Bytes);
     }
 
-    private static bool TryReadAssemblyIdentity(ImmutableArray<byte> bytes, out Version? version, out Guid moduleVersionId)
+    private static bool TryReadAssemblyIdentity(AssemblyRecipe recipe, out Version? version, out Guid moduleVersionId)
     {
         version = null;
         moduleVersionId = default;
 
-        if (bytes.IsDefaultOrEmpty)
-        {
-            return false;
-        }
-
-        var image = ImmutableCollectionsMarshal.AsArray(bytes)!;
-        using var stream = new MemoryStream(image, writable: false);
-        using var pe = new PEReader(stream);
+        using var pe = PEReader.FromAssemblyRecipe(recipe);
 
         if (!pe.HasMetadata)
         {
@@ -210,9 +203,9 @@ internal static class AnalyzerLoader
     }
 
     private static IEnumerable<Type> GetLoadableTypes(
-        Assembly assembly, RefAssembly analyzer, bool runAnalyzers, ImmutableArray<Diagnostic>.Builder diagnostics, ILogger logger)
+        Assembly assembly, AssemblyRecipe analyzer, bool runAnalyzers, ImmutableArray<Diagnostic>.Builder diagnostics, ILogger logger)
     {
-        using var pe = new PEReader(analyzer.Bytes);
+        using var pe = PEReader.FromAssemblyRecipe(analyzer);
         var reader = pe.GetMetadataReader();
         foreach (var handle in reader.TypeDefinitions)
         {

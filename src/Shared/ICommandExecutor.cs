@@ -10,11 +10,7 @@ public interface ICommandExecution : IAsyncDisposable
     /// <returns>
     /// Full path to the file in the execution environment.
     /// </returns>
-    Task<string> AddFileAsync<T>(
-        string fileName,
-        T arg,
-        Func<T, ArraySegment<byte>> bytes,
-        Func<T, Stream> stream);
+    Task<string> AddFileAsync(string fileName, ByteArraySource bytes);
 
     /// <param name="fileName">
     /// Relative to app output/deployment/wwwroot directory.

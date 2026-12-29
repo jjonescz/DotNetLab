@@ -1,18 +1,16 @@
-using System.Runtime.InteropServices;
-
 namespace DotNetLab;
 
 public static class SdkAnalyzerAssemblies
 {
     public const string Prefix = "analyzer:";
-    private static readonly Lazy<ImmutableArray<RefAssembly>> all = new(GetAll);
+    private static readonly Lazy<ImmutableArray<AssemblyRecipe>> all = new(GetAll);
 
-    public static ImmutableArray<RefAssembly> All => all.Value;
+    public static ImmutableArray<AssemblyRecipe> All => all.Value;
 
-    private static ImmutableArray<RefAssembly> GetAll()
+    private static ImmutableArray<AssemblyRecipe> GetAll()
     {
         var names = typeof(RefAssemblies).Assembly.GetManifestResourceNames();
-        var builder = ImmutableArray.CreateBuilder<RefAssembly>(names.Length);
+        var builder = ImmutableArray.CreateBuilder<AssemblyRecipe>(names.Length);
 
         foreach (var name in names)
         {
@@ -22,16 +20,12 @@ public static class SdkAnalyzerAssemblies
             }
 
             var assemblyName = name[Prefix.Length..];
-            var stream = typeof(RefAssemblies).Assembly.GetManifestResourceStream(name)
-                ?? throw new InvalidOperationException($"Did not find resource '{name}'.");
-            var bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes, 0, bytes.Length);
 
             builder.Add(new()
             {
                 Name = assemblyName,
                 FileName = assemblyName + ".dll",
-                Bytes = ImmutableCollectionsMarshal.AsImmutableArray(bytes),
+                Data = new(new EmbeddedResource(name, typeof(RefAssemblies).Assembly), AssemblyDataFormat.Dll),
                 Source = "Built-in",
                 LoadForExecution = false,
             });

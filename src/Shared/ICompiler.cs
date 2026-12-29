@@ -10,14 +10,12 @@ public interface ICompiler : IDisposable
 {
     ValueTask<CompiledAssembly> CompileAsync(
         CompilationInput input,
-        ImmutableDictionary<string, PathOrData>? assemblies,
-        ImmutableDictionary<string, PathOrData>? builtInAssemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? builtInAssemblies,
         AssemblyLoadContext alc);
 
     string FormatCode(string code, bool isScript);
 }
-
-public readonly union PathOrData(string, ImmutableArray<byte>);
 
 public sealed record CompilationInput
 {
