@@ -43,7 +43,7 @@
             @* Copy URL button *@
             <FluentButton OnClick="() => CopyUrlToClipboardAsync()" Title="Copy URL to clipboard (Ctrl+;)"
                           Style="border-top-right-radius: 0; border-bottom-right-radius: 0"
-                          IconStart="@(urlCopied ? new Icons.Regular.Size20.Checkmark() : new Icons.Regular.Size20.Copy())" />
+                          IconStart="@(urlCopied ? new Icons.Regular.Size20.Checkmark() : new Icons.Regular.Size20.Share())" />
 
             @* Load URL button *@
             <FluentButton OnClick="() => LoadUrlFromClipboardAsync()" Title="Load URL from clipboard"
