@@ -1840,44 +1840,32 @@
             outputLoading = true;
             await RefreshAsync();
 
-            CompiledFileLazyResult result;
-            bool success;
-            try
+            // The text will be cached and loaded synchronously next time (from `output.Text`).
+            await output.LoadAsync(new()
             {
-                // The text will be cached and loaded synchronously next time (from `output.Text`).
-                result = await output.LoadAsync(new()
+                OutputFactory = async () =>
                 {
-                    OutputFactory = async () =>
-                    {
-                        return await Worker.GetOutputAsync(input, file: file, outputType: outputType);
-                    },
-                });
-                success = true;
-            }
-            catch (Exception ex)
-            {
-                string error = ex is DotNetLabException e ? e.Message : ex.ToFullString();
-                result = new() { Text = error, Metadata = CompiledFileOutputMetadata.SpecialMessage };
-                success = false;
-            }
+                    return await Worker.GetOutputAsync(input, file: file, outputType: outputType);
+                },
+            });
 
             outputLoading = false;
             StateHasChanged();
 
             bool sameLoadId = loadId == inputLoadId;
             await UpdateOutputDisplayAsync(
-                updateTimestampMode: getMode(sameLoadId, updateTimestampMode, success),
-                storeInCacheMode: getMode(sameLoadId, storeInCacheMode, success));
+                updateTimestampMode: getMode(sameLoadId, updateTimestampMode),
+                storeInCacheMode: getMode(sameLoadId, storeInCacheMode));
             StateHasChanged();
         }
 
-        static OutputActionMode getMode(bool sameLoadId, OutputActionMode mode, bool lazyTextResolved)
+        static OutputActionMode getMode(bool sameLoadId, OutputActionMode mode)
         {
             return mode switch
             {
                 // If input has changed during loading, retry.
                 _ when !sameLoadId => OutputActionMode.IfLazyTextIsResolved,
-                OutputActionMode.IfLazyTextIsResolved when lazyTextResolved => OutputActionMode.Always,
+                OutputActionMode.IfLazyTextIsResolved => OutputActionMode.Always,
                 _ => mode,
             };
         }
