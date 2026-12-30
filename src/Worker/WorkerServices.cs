@@ -85,6 +85,7 @@ public static class WorkerServices
         services.AddScoped<ICompilerDependencyResolver, BuiltInCompilerProvider>(static sp => sp.GetRequiredService<BuiltInCompilerProvider>());
         services.AddScoped<ICompilerDependencyResolver, LocalCompilerDependencyResolver>();
         services.AddScoped<IRefAssemblyDownloader, RefAssemblyDownloader>();
+        services.AddScoped<IRuntimeAssemblyDownloader, RuntimeAssemblyDownloader>();
         services.AddScoped<INuGetDownloader>(static sp => sp.GetRequiredService<NuGetDownloaderPlugin>());
         services.AddScoped<IlDasmDisassembler>();
         services.AddScoped<ToolAsmDisassembler>();

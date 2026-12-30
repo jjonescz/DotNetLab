@@ -22,6 +22,7 @@ var services = WorkerServices.Create(
         services.AddScoped<IFileSystem, WebFileSystem>();
         services.AddSingleton(WebCommandExecutorOptions.FromWorkerArguments(args[2..]));
         services.AddScoped<ICommandExecutor, WebCommandExecutor>();
+        services.AddTransient<WebCommandExecution>();
         services.AddScoped<Func<DotNetBootConfig?>>(static _ => static () =>
         {
             string json = WorkerInterop.GetDotNetConfig();

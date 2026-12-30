@@ -8,8 +8,13 @@ public static class RuntimeAssemblies
 
     private static ImmutableArray<AssemblyRecipe> GetAll()
     {
-        var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
+        var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        if (trustedPlatformAssemblies is null)
+        {
+            return default;
+        }
 
         var frameworkDirectories = new HashSet<string>
         {
@@ -30,4 +35,9 @@ public static class RuntimeAssemblies
     }
 
     public static ImmutableArray<AssemblyRecipe> All => all.Value;
+}
+
+public interface IRuntimeAssemblyDownloader
+{
+    Task<NuGetResults> DownloadAsync(ReadOnlyMemory<char> targetFramework);
 }

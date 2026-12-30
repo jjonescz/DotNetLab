@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Logging;
+using System.Runtime.InteropServices;
 
 namespace DotNetLab;
 
 public sealed class ToolAsmDisassembler(
     ILogger<ToolAsmDisassembler> logger,
-    ICommandExecutor commandExecutor)
+    ICommandExecutor commandExecutor,
+    IRuntimeAssemblyDownloader runtimeAssemblyDownloader)
 {
     public async Task<string> DisassembleAsync(MemoryStream peStream, ImmutableArray<AssemblyRecipe> references)
     {
@@ -27,15 +29,15 @@ public sealed class ToolAsmDisassembler(
             "--codegenopt", $"JitStdOutFile={outputFile}",
         ];
 
-        foreach (var reference in RuntimeAssemblies.All.Concat(references))
+        foreach (var reference in (await GetRuntimeAssembliesAsync())
+            .Concat(references)
+            .Where(static reference => reference.LoadForExecution)
+            .DistinctBy(static reference => reference.Name, StringComparer.OrdinalIgnoreCase))
         {
-            if (!reference.LoadForExecution)
-            {
-                continue;
-            }
-
             Debug.Assert(reference.Data.Format == AssemblyDataFormat.Dll);
-            var referenceFilePath = await execution.AddFileAsync(reference.FileName, reference.Data.Bytes);
+            var referenceFilePath = await execution.AddFileAsync(
+                Path.GetFileName(reference.FileName),
+                reference.Data.Bytes);
 
             arguments.Add("-r");
             arguments.Add(referenceFilePath);
@@ -57,5 +59,17 @@ public sealed class ToolAsmDisassembler(
         logger.LogDebug("Stdout:\n{Stdout}\nStderr:\n{Stderr}", result.StandardOutput, result.StandardError);
 
         return await execution.ReadFileAsTextAsync(outputFile);
+    }
+
+    private async Task<ImmutableArray<AssemblyRecipe>> GetRuntimeAssembliesAsync()
+    {
+        if (RuntimeAssemblies.All is { IsDefault: false } builtIn)
+        {
+            return builtIn;
+        }
+
+        var targetFramework = RuntimeInformation.CurrentTargetFramework.AsMemory();
+        var result = await runtimeAssemblyDownloader.DownloadAsync(targetFramework);
+        return result.Assemblies;
     }
 }

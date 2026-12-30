@@ -78,10 +78,20 @@ export async function runCommand(
         guestPathsPromise,
     ]);
     const guestPath = guestPaths[mainFileIndex];
-    return exactUncompressedByteLengths[mainFileIndex] === undefined
-        ? await vm.exec(guestPath, args)
-        // Direct exec returns ETXTBSY for host-backed shared-memory files.
-        : await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
+    if (exactUncompressedByteLengths[mainFileIndex] === undefined) {
+        return await vm.exec(guestPath, args);
+    }
+
+    const nativeLibraries = guestPaths.filter(path => path.endsWith('.so'));
+    if (nativeLibraries.length > 0) {
+        const copy = await vm.exec('cp', ['-f', ...nativeLibraries, '/lib/']);
+        if (copy.exitCode !== 0) {
+            throw new Error(`Failed to install bundled native libraries: ${copy.stderr}`);
+        }
+    }
+
+    // Direct exec returns ETXTBSY for host-backed shared-memory files.
+    return await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
 }
 
 function getOrCreateVm(): Promise<KernelInstance> {
