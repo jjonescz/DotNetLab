@@ -20,7 +20,8 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
     private readonly AssemblyDownloader assemblyDownloader;
     private readonly CompilerLoaderServices loaderServices;
     private readonly IServiceProvider serviceProvider;
-    private readonly Lazy<Task<IReadOnlyDictionary<string, AssemblyRecipe>>> builtInAssemblies;
+    private readonly Lock builtInAssembliesGuard = new();
+    private Task<IReadOnlyDictionary<string, AssemblyRecipe>>? builtInAssemblies;
     private LoadedCompiler? loaded;
 
     public CompilerProxy(
@@ -39,34 +40,6 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
         this.assemblyDownloader = assemblyDownloader;
         this.loaderServices = loaderServices;
         this.serviceProvider = serviceProvider;
-
-        builtInAssemblies = new(async () =>
-        {
-            IEnumerable<string> names =
-            [
-                CompilerAssemblyName,
-                .. CompilerInfo.Razor.AssemblyNames, // includes Roslyn assemblies
-                "Microsoft.CodeAnalysis.VisualBasic",
-                "Microsoft.CodeAnalysis.Scripting",
-                "Microsoft.CodeAnalysis.CSharp.Scripting",
-                "Microsoft.CodeAnalysis.Workspaces",
-                "Microsoft.CodeAnalysis.CSharp.Workspaces",
-                "Microsoft.CodeAnalysis.VisualBasic.Workspaces",
-                "Microsoft.CodeAnalysis.Features",
-                "Microsoft.CodeAnalysis.CSharp.Features",
-                "Microsoft.CodeAnalysis.VisualBasic.Features",
-                "Microsoft.CodeAnalysis.CodeStyle",
-                "Microsoft.CodeAnalysis.CSharp.CodeStyle",
-                "Microsoft.CodeAnalysis.CSharp.Test.Utilities", // RoslynAccess project produces this assembly
-                "Microsoft.CodeAnalysis.Razor.UnitTests", // RazorAccess project produces this assembly
-                "Microsoft.CodeAnalysis.CSharp.CodeStyle.UnitTests", // RoslynCodeStyleAccess project produces this assembly
-                "Microsoft.CodeAnalysis.Workspaces.UnitTests", // RoslynWorkspaceAccess project produces this assembly
-            ];
-
-            var recipes = await Task.WhenAll(names.Select(LoadAssemblyAsync));
-
-            return recipes.ToFrozenDictionary(static recipe => recipe.Name);
-        });
     }
 
     public async Task<CompiledAssembly> CompileAsync(CompilationInput input)
@@ -102,7 +75,7 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
             }
 
             // Only the Configuration is compiled against the compiler assemblies, avoid downloading them otherwise.
-            var builtInAssemblies = input.Configuration is not null ? await this.builtInAssemblies.Value : null;
+            var builtInAssemblies = input.Configuration is not null ? await GetBuiltInAssembliesAsync() : null;
 
             CompiledAssembly result;
             using (loaded.LoadContext.EnterContextualReflection())
@@ -153,7 +126,49 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
 
     Task<IReadOnlyDictionary<string, AssemblyRecipe>> ICompilerAssemblyLoader.GetBuiltInCompilerAssembliesAsync()
     {
-        return builtInAssemblies.Value;
+        return GetBuiltInAssembliesAsync();
+    }
+
+    private Task<IReadOnlyDictionary<string, AssemblyRecipe>> GetBuiltInAssembliesAsync()
+    {
+        lock (builtInAssembliesGuard)
+        {
+            // Failures (e.g., network errors) are not cached, so the next call tries again.
+            if (builtInAssemblies is null or { IsFaulted: true } or { IsCanceled: true })
+            {
+                builtInAssemblies = LoadBuiltInAssembliesAsync();
+            }
+
+            return builtInAssemblies;
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<string, AssemblyRecipe>> LoadBuiltInAssembliesAsync()
+    {
+        IEnumerable<string> names =
+        [
+            CompilerAssemblyName,
+            .. CompilerInfo.Razor.AssemblyNames, // includes Roslyn assemblies
+            "Microsoft.CodeAnalysis.VisualBasic",
+            "Microsoft.CodeAnalysis.Scripting",
+            "Microsoft.CodeAnalysis.CSharp.Scripting",
+            "Microsoft.CodeAnalysis.Workspaces",
+            "Microsoft.CodeAnalysis.CSharp.Workspaces",
+            "Microsoft.CodeAnalysis.VisualBasic.Workspaces",
+            "Microsoft.CodeAnalysis.Features",
+            "Microsoft.CodeAnalysis.CSharp.Features",
+            "Microsoft.CodeAnalysis.VisualBasic.Features",
+            "Microsoft.CodeAnalysis.CodeStyle",
+            "Microsoft.CodeAnalysis.CSharp.CodeStyle",
+            "Microsoft.CodeAnalysis.CSharp.Test.Utilities", // RoslynAccess project produces this assembly
+            "Microsoft.CodeAnalysis.Razor.UnitTests", // RazorAccess project produces this assembly
+            "Microsoft.CodeAnalysis.CSharp.CodeStyle.UnitTests", // RoslynCodeStyleAccess project produces this assembly
+            "Microsoft.CodeAnalysis.Workspaces.UnitTests", // RoslynWorkspaceAccess project produces this assembly
+        ];
+
+        var recipes = await Task.WhenAll(names.Select(LoadAssemblyAsync));
+
+        return recipes.ToFrozenDictionary(static recipe => recipe.Name);
     }
 
     private async Task<IReadOnlyDictionary<string, AssemblyRecipe>> LoadAssembliesAsync()
@@ -175,7 +190,7 @@ internal sealed class CompilerProxy : ICompilerAssemblyLoader
         // If they are not loaded from the registry, we will reload the built-in ones.
         // We preload all built-in ones that our Compiler project depends on here
         // (we cannot do that inside the AssemblyLoadContext because of async).
-        foreach (var (name, assembly) in await builtInAssemblies.Value)
+        foreach (var (name, assembly) in await GetBuiltInAssembliesAsync())
         {
             assemblies.TryAdd(name, assembly);
         }

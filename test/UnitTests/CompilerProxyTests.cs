@@ -536,6 +536,37 @@ public sealed class CompilerProxyTests
         Assert.AreEqual(customCompiler || configuration, !httpMessageHandler.RequestedPaths.IsEmpty);
     }
 
+    /// <summary>
+    /// A failed download of built-in assemblies should not prevent later compilations from succeeding.
+    /// </summary>
+    [TestMethod, CombinatorialData]
+    public async Task BuiltInAssemblyDownloads_Retry(bool customCompiler)
+    {
+        using var mockHandler = new MockHttpMessageHandler(TestContext);
+        using var httpMessageHandler = new AsyncRecordingHandler(mockHandler) { FailRequests = true };
+        var services = WorkerServices.CreateTest(TestContext, httpMessageHandler);
+
+        if (customCompiler)
+        {
+            // Forces a separate load context without overriding any of the built-in assemblies.
+            services.GetRequiredService<DependencyRegistry>().Set(this, static () => Task.FromResult(ImmutableArray<AssemblyRecipe>.Empty));
+        }
+
+        var compiler = services.GetRequiredService<CompilerProxy>();
+        var input = new CompilationInput(new([new() { FileName = "Input.cs", Text = "class C;" }]))
+        {
+            Configuration = "Config.CSharpCompilationOptions(options => options);",
+        };
+
+        var compiled = await compiler.CompileAsync(input);
+        Assert.Contains(AsyncRecordingHandler.FailureMessage, await compiled.LoadOutputTextAsync("fail"));
+
+        httpMessageHandler.FailRequests = false;
+
+        compiled = await compiler.CompileAsync(input);
+        Assert.AreEqual(string.Empty, await compiled.LoadOutputTextAsync(CompiledAssembly.DiagnosticsOutputType));
+    }
+
     [TestMethod, CombinatorialData]
     public async Task RoslynTestDiagnosticFormat(BuildConfiguration? customRoslynVersion)
     {
@@ -1634,7 +1665,11 @@ public class C
 /// </summary>
 internal sealed class AsyncRecordingHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler)
 {
+    public const string FailureMessage = "Simulated network failure.";
+
     public ConcurrentQueue<string> RequestedPaths { get; } = new();
+
+    public bool FailRequests { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -1642,6 +1677,12 @@ internal sealed class AsyncRecordingHandler(HttpMessageHandler innerHandler) : D
     {
         RequestedPaths.Enqueue(request.RequestUri!.AbsolutePath);
         await Task.Yield();
+
+        if (FailRequests)
+        {
+            throw new HttpRequestException(FailureMessage);
+        }
+
         return await base.SendAsync(request, cancellationToken);
     }
 }
