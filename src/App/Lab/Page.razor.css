@@ -14,6 +14,16 @@
     justify-content: center;
 }
 
+.output-editor-loading ::deep #output-editor {
+    animation: dim-output-editor 100ms ease 200ms forwards;
+}
+
+@keyframes dim-output-editor {
+    to {
+        opacity: 0.5;
+    }
+}
+
 ::deep fluent-tabs::part(activeIndicator) {
     width: 100% !important;
 }
