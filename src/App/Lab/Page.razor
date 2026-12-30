@@ -438,6 +438,7 @@
     private readonly TaskCompletionSource editorInitialized = new();
     private readonly List<Input> inputs = new();
     private readonly Dictionary<string, EditorState> outputStates = new();
+    private EditorState? loadingOutputState;
     private CursorSynchronizer? cursorSynchronizer;
     private bool editorInitializationStarted;
     private bool monacoThemeDefined;
@@ -718,6 +719,11 @@
         foreach (var outputModel in outputStates.Values)
         {
             await outputModel.DisposeAsync();
+        }
+
+        if (loadingOutputState is not null)
+        {
+            await loadingOutputState.DisposeAsync();
         }
 
         if (moduleTask.IsValueCreated)
@@ -1552,14 +1558,14 @@
         if (compiled is not { } comp || outputType is null)
         {
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText: false));
-            await setModelAsync(null, "", new() { Text = "" });
+            await setModelAsync(null, "", new() { Text = "" }, isLoading: false);
         }
         else
         {
             var compiledOutput = comp.Output;
             var fileName = CurrentFileName;
             var outputInfo = GetOutput(outputType);
-            var (result, resolvedLazyText) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
+            var (result, resolvedLazyText, isLoading) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
 
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
 
@@ -1580,7 +1586,13 @@
                 return;
             }
 
-            await setModelAsync(outputInfo, outputType, result);
+            if (isLoading && outputInfo?.Output.Text is not null)
+            {
+                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                return;
+            }
+
+            await setModelAsync(outputInfo, outputType, result, isLoading);
 
             if (compiledOutput is not null &&
                 shouldPerformOutputAction(storeInCacheMode, resolvedLazyText) &&
@@ -1623,7 +1635,11 @@
             });
         }
 
-        async Task setModelAsync(OutputInfo? outputInfo, string outputType, CompiledFileLazyResult result)
+        async Task setModelAsync(
+            OutputInfo? outputInfo,
+            string outputType,
+            CompiledFileLazyResult result,
+            bool isLoading)
         {
             var language = (result.Metadata is { MessageKind: not MessageKind.Normal } ? null : outputInfo?.Output.Language) ?? "plaintext";
 
@@ -1633,7 +1649,28 @@
 
             string? previousLanguage;
 
-            if (!outputStates.TryGetValue(outputType, out var state))
+            EditorState state;
+            if (isLoading)
+            {
+                // Outputs that are loading placeholders have their own editor state
+                // (so they don't overwrite view state of loaded outputs).
+                if (loadingOutputState is null)
+                {
+                    loadingOutputState = new(await BlazorMonaco.Editor.Global.CreateModel(
+                        JSRuntime,
+                        value: text,
+                        language: language,
+                        uri: CompiledAssembly.GetOutputModelUri(inputFileName: null, outputType: "loading")));
+                }
+                else
+                {
+                    await loadingOutputState.Model.SetValue(text);
+                }
+
+                state = loadingOutputState;
+                previousLanguage = language;
+            }
+            else if (!outputStates.TryGetValue(outputType, out var savedState))
             {
                 state = new(await BlazorMonaco.Editor.Global.CreateModel(
                     JSRuntime,
@@ -1645,6 +1682,7 @@
             }
             else
             {
+                state = savedState;
                 await state.Model.SetValue(text);
                 previousLanguage = await state.Model.GetLanguageId();
                 await BlazorMonaco.Editor.Global.SetModelLanguage(JSRuntime, state.Model, language);
@@ -1773,21 +1811,21 @@
         return false;
     }
 
-    private (CompiledFileLazyResult Result, bool ResolvedLazyText) LoadOutputText(
+    private (CompiledFileLazyResult Result, bool ResolvedLazyText, bool IsLoading) LoadOutputText(
         OutputInfo? outputInfo,
         OutputActionMode updateTimestampMode,
         OutputActionMode storeInCacheMode)
     {
         if (TryLoadEagerOutputText(outputInfo, out var output, out var file, out var eagerText))
         {
-            return (new() { Text = eagerText, Metadata = output?.Metadata }, false);
+            return (new() { Text = eagerText, Metadata = output?.Metadata }, false, false);
         }
 
         // If we are currently displaying cached outputs, but this specific output type is not cached,
         // avoid resolving it and hence starting compilation implicitly.
         if (compiled?.AutoLoadLazyOutputs != true)
         {
-            return (new() { Text = "(not cached, press Compile to load this)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false);
+            return (new() { Text = "(not cached, press Compile to load this)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false, false);
         }
 
         if (!outputLoading)
@@ -1795,7 +1833,7 @@
             _ = loadAsync(inputLoadId, compiled!.Input, file: file, outputType: output.Type);
         }
 
-        return (new() { Text = "(loading...)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false);
+        return (new() { Text = "(loading...)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false, true);
 
         async Task loadAsync(long loadId, CompilationInput input, string? file, string outputType)
         {
