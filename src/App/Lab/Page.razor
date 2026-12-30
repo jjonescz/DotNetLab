@@ -463,6 +463,11 @@
     private long? explicitCompileLoadId;
     private bool explicitCompileStoreInCache;
     private DateTimeOffset inputChanged;
+    /// <summary>
+    /// If this matches <see cref="CompiledState.Revision"/>, the input has not changed since the last compilation.
+    /// Note that two different instances of <see cref="CompiledState"/> may have the same revision (e.g., a cached instance and a live-compiled instance),
+    /// so comparing <see cref="compiled"/> instances using <see cref="object.ReferenceEquals"/> should be used to distinguish those.
+    /// </summary>
     private long inputRevision;
     /// <summary>
     /// Unlike <see cref="inputRevision"/>, this changes only when replacing the loaded snippet.
@@ -1554,28 +1559,11 @@
             var compiledOutput = comp.Output;
             var fileName = CurrentFileName;
             var outputInfo = GetOutput(outputType);
-            var (result, resolvedLazyText) = await LoadOutputTextAsync(outputInfo);
-
-            if (loadId != inputLoadId)
-            {
-                await UpdateOutputDisplayAsync(
-                    OutputActionMode.IfLazyTextIsResolved,
-                    OutputActionMode.IfLazyTextIsResolved);
-                return;
-            }
-
-            bool isCurrent() =>
-                ReferenceEquals(compiled, comp) &&
-                outputType == DisplayOutputType &&
-                fileName == CurrentFileName;
-            if (!isCurrent())
-            {
-                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
-                return;
-            }
+            var (result, resolvedLazyText) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
 
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
 
+            // If input has changed during loading, retry.
             if (loadId != inputLoadId)
             {
                 await UpdateOutputDisplayAsync(
@@ -1584,7 +1572,9 @@
                 return;
             }
 
-            if (!isCurrent())
+            if (!ReferenceEquals(compiled, comp) ||
+                outputType != DisplayOutputType ||
+                fileName != CurrentFileName)
             {
                 await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
                 return;
@@ -1783,7 +1773,10 @@
         return false;
     }
 
-    private async Task<(CompiledFileLazyResult Result, bool ResolvedLazyText)> LoadOutputTextAsync(OutputInfo? outputInfo)
+    private (CompiledFileLazyResult Result, bool ResolvedLazyText) LoadOutputText(
+        OutputInfo? outputInfo,
+        OutputActionMode updateTimestampMode,
+        OutputActionMode storeInCacheMode)
     {
         if (TryLoadEagerOutputText(outputInfo, out var output, out var file, out var eagerText))
         {
@@ -1799,12 +1792,12 @@
 
         if (!outputLoading)
         {
-            return await loadAsync(compiled!.Input, file: file, outputType: output.Type);
+            _ = loadAsync(inputLoadId, compiled!.Input, file: file, outputType: output.Type);
         }
 
-        return (new() { Text = "" }, false);
+        return (new() { Text = "(loading...)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false);
 
-        async Task<(CompiledFileLazyResult Result, bool ResolvedLazyText)> loadAsync(CompilationInput input, string? file, string outputType)
+        async Task loadAsync(long loadId, CompilationInput input, string? file, string outputType)
         {
             outputLoading = true;
             await RefreshAsync();
@@ -1832,7 +1825,22 @@
 
             outputLoading = false;
             StateHasChanged();
-            return (result, success);
+
+            bool sameLoadId = loadId == inputLoadId;
+            await UpdateOutputDisplayAsync(
+                updateTimestampMode: getMode(sameLoadId, updateTimestampMode, success),
+                storeInCacheMode: getMode(sameLoadId, storeInCacheMode, success));
+        }
+
+        static OutputActionMode getMode(bool sameLoadId, OutputActionMode mode, bool lazyTextResolved)
+        {
+            return mode switch
+            {
+                // If input has changed during loading, retry.
+                _ when !sameLoadId => OutputActionMode.IfLazyTextIsResolved,
+                OutputActionMode.IfLazyTextIsResolved when lazyTextResolved => OutputActionMode.Always,
+                _ => mode,
+            };
         }
     }
 
