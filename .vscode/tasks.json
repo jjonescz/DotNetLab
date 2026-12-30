@@ -42,7 +42,8 @@
             ],
             "options": {
                 "env": {
-                    "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1"
+                    "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1",
+                    "ReverseProxy__Clusters__dotnet-browser-tools__HttpRequest__ActivityTimeout": "01:00:00"
                 }
             },
             "isBackground": true,
