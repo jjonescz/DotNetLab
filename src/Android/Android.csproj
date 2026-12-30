@@ -10,6 +10,7 @@
 
     <ApplicationTitle>.NET Lab</ApplicationTitle>
     <ApplicationId>me.janjones.dotnetlab</ApplicationId>
+    <ApplicationId Condition="'$(Configuration)' == 'Debug'">$(ApplicationId).debug</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
