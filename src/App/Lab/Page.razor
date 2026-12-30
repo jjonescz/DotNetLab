@@ -53,7 +53,7 @@
         </FluentStack>
 
         @* Compile button *@
-        <FluentButton Appearance="(IsOutputOutdated ? Appearance.Accent : Appearance.Outline)" OnClick="() => CompileAsync()" Loading="compilationInProgress"
+        <FluentButton Appearance="(IsOutputOutdated && !compilationInProgress ? Appearance.Accent : Appearance.Outline)" OnClick="() => CompileAsync()" Loading="compilationInProgress"
                       Title="Compile (Ctrl+S)" IconStart="@(new Icons.Regular.Size20.FlashPlay())">
             Compile
         </FluentButton>
