@@ -1868,6 +1868,7 @@
             await UpdateOutputDisplayAsync(
                 updateTimestampMode: getMode(sameLoadId, updateTimestampMode, success),
                 storeInCacheMode: getMode(sameLoadId, storeInCacheMode, success));
+            StateHasChanged();
         }
 
         static OutputActionMode getMode(bool sameLoadId, OutputActionMode mode, bool lazyTextResolved)
