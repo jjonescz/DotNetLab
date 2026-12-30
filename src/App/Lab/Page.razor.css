@@ -14,7 +14,7 @@
     justify-content: center;
 }
 
-.output-editor-loading ::deep #output-editor {
+.output-outdated ::deep #output-editor {
     animation: dim-output-editor 100ms ease 200ms forwards;
 }
 

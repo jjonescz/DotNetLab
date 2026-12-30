@@ -418,7 +418,7 @@
                 @{
                     string style = actuallyShowRenderedHtml ? "display:none" : "display:contents";
                 }
-                <div class="@(IsOutputOutdated && (compilationInProgress || outputLoading) ? "output-editor-loading" : null)" style="@style">
+                <div class="@(IsOutputOutdated || outputLoading ? "output-outdated" : null)" style="@style">
                     <StandaloneCodeEditor @ref="outputEditor" Id="output-editor"
                                           ConstructionOptions="OutputConstructionOptions" />
                 </div>
