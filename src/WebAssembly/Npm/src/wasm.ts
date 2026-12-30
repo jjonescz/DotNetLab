@@ -43,6 +43,15 @@ export async function removeAddedFiles(): Promise<void> {
     addedFiles.clear();
 }
 
+export async function deleteFile(file: string): Promise<void> {
+    const vm = await getOrCreateVm();
+    try {
+        await vm.exec('rm', ['-f', file]);
+    } catch {
+        // Ignore errors
+    }
+}
+
 export async function readFile(file: string): Promise<string> {
     const vm = await getOrCreateVm();
     const result = await vm.exec('cat', [file]);

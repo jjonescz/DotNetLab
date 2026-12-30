@@ -7,10 +7,18 @@ public interface ICommandExecutor
 
 public interface ICommandExecution : IAsyncDisposable
 {
+    /// <param name="fileName">
+    /// Path relative to the execution environment.
+    /// </param>
     /// <returns>
     /// Full path to the file in the execution environment.
     /// </returns>
     Task<string> AddFileAsync(string fileName, ByteArraySource bytes);
+
+    /// <param name="fileName">
+    /// Path relative to the execution environment.
+    /// </param>
+    Task DeleteFileAsync(string fileName);
 
     /// <param name="fileName">
     /// Path relative to the execution environment.

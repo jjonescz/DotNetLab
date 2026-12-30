@@ -13,9 +13,15 @@ public sealed class ToolAsmDisassembler(
         const string crossgenExecutable = "crossgen2";
         const string outputFile = "output.asm";
 
+        // Start downloading runtime assemblies in parallel.
+        var runtimeAssemblies = GetRuntimeAssembliesAsync();
+
         await using var execution = commandExecutor.Begin();
 
         var inputFilePath = await execution.AddFileAsync("input.dll", new(peStream));
+
+        // Delete the output file, otherwise crossgen would append to it.
+        await execution.DeleteFileAsync(outputFile);
 
         List<string> arguments =
         [
@@ -29,7 +35,7 @@ public sealed class ToolAsmDisassembler(
             "--codegenopt", $"JitStdOutFile={outputFile}",
         ];
 
-        foreach (var reference in (await GetRuntimeAssembliesAsync())
+        foreach (var reference in (await runtimeAssemblies)
             .Concat(references)
             .Where(static reference => reference.LoadForExecution)
             .DistinctBy(static reference => reference.Name, StringComparer.OrdinalIgnoreCase))

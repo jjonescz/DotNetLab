@@ -29,6 +29,12 @@ public sealed class WebCommandExecution(
         return await WebAssemblyInterop.AddFileAsync(fileName, bytes.LoadArraySegment());
     }
 
+    public async Task DeleteFileAsync(string fileName)
+    {
+        await WebAssemblyInterop.InitializeAsync;
+        await WebAssemblyInterop.DeleteFileAsync(fileName);
+    }
+
     public async Task<string> ReadFileAsTextAsync(string fileName)
     {
         await WebAssemblyInterop.InitializeAsync;

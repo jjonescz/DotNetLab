@@ -63,6 +63,11 @@ internal sealed class AndroidCommandExecutor(IServiceProvider services) : IComma
             return inner.AddFileAsync(fileName, bytes);
         }
 
+        public Task DeleteFileAsync(string fileName)
+        {
+            return inner.DeleteFileAsync(fileName);
+        }
+
         public Task<string> ReadFileAsTextAsync(string fileName)
         {
             return inner.ReadFileAsTextAsync(fileName);

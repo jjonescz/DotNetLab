@@ -39,6 +39,13 @@ public sealed class DefaultCommandExecution(
         return fullPath;
     }
 
+    public Task DeleteFileAsync(string fileName)
+    {
+        var fullPath = Path.Join(workDir.FullName, fileName);
+        File.Delete(fullPath);
+        return Task.CompletedTask;
+    }
+
     public Task<string> ReadFileAsTextAsync(string fileName)
     {
         var fullPath = Path.Join(workDir.FullName, fileName);
