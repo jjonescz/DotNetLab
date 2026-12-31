@@ -433,6 +433,7 @@
     /// </summary>
     private readonly AsyncLock inputsLock = new();
 
+    private readonly AsyncLock outputDisplayLock = new();
     private readonly Lazy<Task<IJSObjectReference>> moduleTask;
     private readonly Lazy<Task<IJSObjectReference>> vimModuleTask;
     private readonly TaskCompletionSource editorInitialized = new();
@@ -763,6 +764,7 @@
         dotNetObjectReference?.Dispose();
 
         inputsLock.Dispose();
+        outputDisplayLock.Dispose();
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1556,6 +1558,14 @@
         OutputActionMode updateTimestampMode,
         OutputActionMode storeInCacheMode)
     {
+        using var _ = await outputDisplayLock.LockAsync();
+        await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
+    }
+
+    private async Task UpdateOutputDisplayCoreAsync(
+        OutputActionMode updateTimestampMode,
+        OutputActionMode storeInCacheMode)
+    {
         var loadId = inputLoadId;
         var outputType = DisplayOutputType;
         if (compiled is not { } comp || outputType is null)
@@ -1575,7 +1585,7 @@
             // If input has changed during loading, retry.
             if (loadId != inputLoadId)
             {
-                await UpdateOutputDisplayAsync(
+                await UpdateOutputDisplayCoreAsync(
                     OutputActionMode.IfLazyTextIsResolved,
                     OutputActionMode.IfLazyTextIsResolved);
                 return;
@@ -1585,13 +1595,13 @@
                 outputType != DisplayOutputType ||
                 fileName != CurrentFileName)
             {
-                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
                 return;
             }
 
             if (isLoading && outputInfo?.Output.Text is not null)
             {
-                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
                 return;
             }
 
@@ -1609,7 +1619,7 @@
         // If we are temporarily switching to error list after we found out this output is empty, need to refresh that target output text.
         if (TemporarilyShowErrorList && outputType != CompiledAssembly.DiagnosticsOutputType)
         {
-            await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+            await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
         }
 
         static bool shouldPerformOutputAction(OutputActionMode mode, bool resolvedLazyText, bool isLoading)
