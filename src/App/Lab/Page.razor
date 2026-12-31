@@ -1560,7 +1560,7 @@
         var outputType = DisplayOutputType;
         if (compiled is not { } comp || outputType is null)
         {
-            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText: false));
+            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText: false, isLoading: false));
             await setModelAsync(null, "", new() { Text = "" }, isLoading: false);
         }
         else
@@ -1570,7 +1570,7 @@
             var outputInfo = GetOutput(outputType);
             var (result, resolvedLazyText, isLoading) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
 
-            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
+            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText, isLoading));
 
             // If input has changed during loading, retry.
             if (loadId != inputLoadId)
@@ -1598,7 +1598,7 @@
             await setModelAsync(outputInfo, outputType, result, isLoading);
 
             if (compiledOutput is not null &&
-                shouldPerformOutputAction(storeInCacheMode, resolvedLazyText) &&
+                shouldPerformOutputAction(storeInCacheMode, resolvedLazyText, isLoading) &&
                 comp.Revision == inputRevision)
             {
                 // If a lazy text has been populated, re-cache.
@@ -1612,10 +1612,11 @@
             await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
         }
 
-        static bool shouldPerformOutputAction(OutputActionMode mode, bool resolvedLazyText)
+        static bool shouldPerformOutputAction(OutputActionMode mode, bool resolvedLazyText, bool isLoading)
         {
             return mode switch
             {
+                _ when isLoading => false,
                 OutputActionMode.Always => true,
                 OutputActionMode.IfLazyTextIsResolved => resolvedLazyText,
                 _ => false,
