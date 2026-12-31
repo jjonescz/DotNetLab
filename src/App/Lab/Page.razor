@@ -418,7 +418,7 @@
                 @{
                     string style = actuallyShowRenderedHtml ? "display:none" : "display:contents";
                 }
-                <div class="@(IsOutputOutdated || outputLoading ? "output-outdated" : null)" style="@style">
+                <div class="@(IsOutputOutdated || IsDisplayingLoadingOutput ? "output-outdated" : null)" style="@style">
                     <StandaloneCodeEditor @ref="outputEditor" Id="output-editor"
                                           ConstructionOptions="OutputConstructionOptions" />
                 </div>
@@ -613,6 +613,9 @@
     /// </remarks>
     private bool IsOutputOutdated
         => compiled is not { Start: var compileStart } || compileStart < inputChanged;
+
+    private bool IsDisplayingLoadingOutput
+        => loadingOutputState is not null && ReferenceEquals(currentOutput, loadingOutputState);
 
     private bool OutputHasToolbar
         => DisplayOutputType is "tree" or "gcs" or "html" or "il" or CompiledAssembly.DiagnosticsOutputType;
