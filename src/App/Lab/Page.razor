@@ -43,7 +43,7 @@
             @* Copy URL button *@
             <FluentButton OnClick="() => CopyUrlToClipboardAsync()" Title="Copy URL to clipboard (Ctrl+;)"
                           Style="border-top-right-radius: 0; border-bottom-right-radius: 0"
-                          IconStart="@(urlCopied ? new Icons.Regular.Size20.Checkmark() : new Icons.Regular.Size20.Copy())" />
+                          IconStart="@(urlCopied ? new Icons.Regular.Size20.Checkmark() : new Icons.Regular.Size20.Share())" />
 
             @* Load URL button *@
             <FluentButton OnClick="() => LoadUrlFromClipboardAsync()" Title="Load URL from clipboard"
@@ -53,7 +53,7 @@
         </FluentStack>
 
         @* Compile button *@
-        <FluentButton Appearance="Appearance.Accent" OnClick="() => CompileAsync()" Loading="compilationInProgress"
+        <FluentButton Appearance="(IsOutputOutdated && !compilationInProgress ? Appearance.Accent : Appearance.Outline)" OnClick="() => CompileAsync()" Loading="compilationInProgress"
                       Title="Compile (Ctrl+S)" IconStart="@(new Icons.Regular.Size20.FlashPlay())">
             Compile
         </FluentButton>
@@ -418,7 +418,7 @@
                 @{
                     string style = actuallyShowRenderedHtml ? "display:none" : "display:contents";
                 }
-                <div style="@style">
+                <div class="@(IsOutputOutdated || IsDisplayingLoadingOutput ? "output-outdated" : null)" style="@style">
                     <StandaloneCodeEditor @ref="outputEditor" Id="output-editor"
                                           ConstructionOptions="OutputConstructionOptions" />
                 </div>
@@ -433,11 +433,13 @@
     /// </summary>
     private readonly AsyncLock inputsLock = new();
 
+    private readonly AsyncLock outputDisplayLock = new();
     private readonly Lazy<Task<IJSObjectReference>> moduleTask;
     private readonly Lazy<Task<IJSObjectReference>> vimModuleTask;
     private readonly TaskCompletionSource editorInitialized = new();
     private readonly List<Input> inputs = new();
     private readonly Dictionary<string, EditorState> outputStates = new();
+    private EditorState? loadingOutputState;
     private CursorSynchronizer? cursorSynchronizer;
     private bool editorInitializationStarted;
     private bool monacoThemeDefined;
@@ -463,6 +465,11 @@
     private long? explicitCompileLoadId;
     private bool explicitCompileStoreInCache;
     private DateTimeOffset inputChanged;
+    /// <summary>
+    /// If this matches <see cref="CompiledState.Revision"/>, the input has not changed since the last compilation.
+    /// Note that two different instances of <see cref="CompiledState"/> may have the same revision (e.g., a cached instance and a live-compiled instance),
+    /// so comparing <see cref="compiled"/> instances using <see cref="object.ReferenceEquals"/> should be used to distinguish those.
+    /// </summary>
     private long inputRevision;
     /// <summary>
     /// Unlike <see cref="inputRevision"/>, this changes only when replacing the loaded snippet.
@@ -488,6 +495,8 @@
         public required DateTimeOffset End { get; init; }
 
         public required bool AutoLoadLazyOutputs { get; init; }
+        public OutputActionMode DeferredUpdateTimestampMode { get; set; }
+        public OutputActionMode DeferredStoreInCacheMode { get; set; }
 
         /// <summary>
         /// Only set if this <see cref="CompiledState"/> instance represents compiled (not cached) state
@@ -608,6 +617,9 @@
     private bool IsOutputOutdated
         => compiled is not { Start: var compileStart } || compileStart < inputChanged;
 
+    private bool IsDisplayingLoadingOutput
+        => loadingOutputState is not null && ReferenceEquals(currentOutput, loadingOutputState);
+
     private bool OutputHasToolbar
         => DisplayOutputType is "tree" or "gcs" or "html" or "il" or CompiledAssembly.DiagnosticsOutputType;
 
@@ -715,6 +727,11 @@
             await outputModel.DisposeAsync();
         }
 
+        if (loadingOutputState is not null)
+        {
+            await loadingOutputState.DisposeAsync();
+        }
+
         if (moduleTask.IsValueCreated)
         {
             try
@@ -749,6 +766,7 @@
         dotNetObjectReference?.Dispose();
 
         inputsLock.Dispose();
+        outputDisplayLock.Dispose();
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1542,58 +1560,71 @@
         OutputActionMode updateTimestampMode,
         OutputActionMode storeInCacheMode)
     {
+        using var _ = await outputDisplayLock.LockAsync();
+        await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
+    }
+
+    private async Task UpdateOutputDisplayCoreAsync(
+        OutputActionMode updateTimestampMode,
+        OutputActionMode storeInCacheMode)
+    {
         var loadId = inputLoadId;
         var outputType = DisplayOutputType;
         if (compiled is not { } comp || outputType is null)
         {
-            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText: false));
-            await setModelAsync(null, "", new() { Text = "" });
+            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText: false, isLoading: false));
+            await setModelAsync(null, "", new() { Text = "" }, isLoading: false);
         }
         else
         {
+            updateTimestampMode = max(updateTimestampMode, comp.DeferredUpdateTimestampMode);
+            storeInCacheMode = max(storeInCacheMode, comp.DeferredStoreInCacheMode);
+
             var compiledOutput = comp.Output;
             var fileName = CurrentFileName;
             var outputInfo = GetOutput(outputType);
-            var (result, resolvedLazyText) = await LoadOutputTextAsync(outputInfo);
+            var (result, resolvedLazyText, isLoading) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
 
+            if (isLoading)
+            {
+                comp.DeferredUpdateTimestampMode = updateTimestampMode;
+                comp.DeferredStoreInCacheMode = storeInCacheMode;
+            }
+            else
+            {
+                comp.DeferredUpdateTimestampMode = OutputActionMode.Never;
+                comp.DeferredStoreInCacheMode = OutputActionMode.Never;
+            }
+
+            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText, isLoading));
+
+            // If input has changed during loading, retry.
             if (loadId != inputLoadId)
             {
-                await UpdateOutputDisplayAsync(
+                await UpdateOutputDisplayCoreAsync(
                     OutputActionMode.IfLazyTextIsResolved,
                     OutputActionMode.IfLazyTextIsResolved);
                 return;
             }
 
-            bool isCurrent() =>
-                ReferenceEquals(compiled, comp) &&
-                outputType == DisplayOutputType &&
-                fileName == CurrentFileName;
-            if (!isCurrent())
+            if (!ReferenceEquals(compiled, comp) ||
+                outputType != DisplayOutputType ||
+                fileName != CurrentFileName)
             {
-                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+                await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
                 return;
             }
 
-            var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText));
-
-            if (loadId != inputLoadId)
+            if (isLoading && outputInfo?.Output.Text is not null)
             {
-                await UpdateOutputDisplayAsync(
-                    OutputActionMode.IfLazyTextIsResolved,
-                    OutputActionMode.IfLazyTextIsResolved);
+                await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
                 return;
             }
 
-            if (!isCurrent())
-            {
-                await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
-                return;
-            }
-
-            await setModelAsync(outputInfo, outputType, result);
+            await setModelAsync(outputInfo, outputType, result, isLoading);
 
             if (compiledOutput is not null &&
-                shouldPerformOutputAction(storeInCacheMode, resolvedLazyText) &&
+                shouldPerformOutputAction(storeInCacheMode, resolvedLazyText, isLoading) &&
                 comp.Revision == inputRevision)
             {
                 // If a lazy text has been populated, re-cache.
@@ -1604,17 +1635,23 @@
         // If we are temporarily switching to error list after we found out this output is empty, need to refresh that target output text.
         if (TemporarilyShowErrorList && outputType != CompiledAssembly.DiagnosticsOutputType)
         {
-            await UpdateOutputDisplayAsync(updateTimestampMode, storeInCacheMode);
+            await UpdateOutputDisplayCoreAsync(updateTimestampMode, storeInCacheMode);
         }
 
-        static bool shouldPerformOutputAction(OutputActionMode mode, bool resolvedLazyText)
+        static bool shouldPerformOutputAction(OutputActionMode mode, bool resolvedLazyText, bool isLoading)
         {
             return mode switch
             {
+                _ when isLoading => false,
                 OutputActionMode.Always => true,
                 OutputActionMode.IfLazyTextIsResolved => resolvedLazyText,
                 _ => false,
             };
+        }
+
+        static OutputActionMode max(OutputActionMode first, OutputActionMode second)
+        {
+            return first > second ? first : second;
         }
 
         Task<SavedState> saveStateAsync(bool updateTimestamp)
@@ -1633,7 +1670,11 @@
             });
         }
 
-        async Task setModelAsync(OutputInfo? outputInfo, string outputType, CompiledFileLazyResult result)
+        async Task setModelAsync(
+            OutputInfo? outputInfo,
+            string outputType,
+            CompiledFileLazyResult result,
+            bool isLoading)
         {
             var language = (result.Metadata is { MessageKind: not MessageKind.Normal } ? null : outputInfo?.Output.Language) ?? "plaintext";
 
@@ -1643,7 +1684,28 @@
 
             string? previousLanguage;
 
-            if (!outputStates.TryGetValue(outputType, out var state))
+            EditorState state;
+            if (isLoading)
+            {
+                // Outputs that are loading placeholders have their own editor state
+                // (so they don't overwrite view state of loaded outputs).
+                if (loadingOutputState is null)
+                {
+                    loadingOutputState = new(await BlazorMonaco.Editor.Global.CreateModel(
+                        JSRuntime,
+                        value: text,
+                        language: language,
+                        uri: CompiledAssembly.GetOutputModelUri(inputFileName: null, outputType: "loading")));
+                }
+                else
+                {
+                    await loadingOutputState.Model.SetValue(text);
+                }
+
+                state = loadingOutputState;
+                previousLanguage = language;
+            }
+            else if (!outputStates.TryGetValue(outputType, out var savedState))
             {
                 state = new(await BlazorMonaco.Editor.Global.CreateModel(
                     JSRuntime,
@@ -1655,6 +1717,7 @@
             }
             else
             {
+                state = savedState;
                 await state.Model.SetValue(text);
                 previousLanguage = await state.Model.GetLanguageId();
                 await BlazorMonaco.Editor.Global.SetModelLanguage(JSRuntime, state.Model, language);
@@ -1783,56 +1846,63 @@
         return false;
     }
 
-    private async Task<(CompiledFileLazyResult Result, bool ResolvedLazyText)> LoadOutputTextAsync(OutputInfo? outputInfo)
+    private (CompiledFileLazyResult Result, bool ResolvedLazyText, bool IsLoading) LoadOutputText(
+        OutputInfo? outputInfo,
+        OutputActionMode updateTimestampMode,
+        OutputActionMode storeInCacheMode)
     {
         if (TryLoadEagerOutputText(outputInfo, out var output, out var file, out var eagerText))
         {
-            return (new() { Text = eagerText, Metadata = output?.Metadata }, false);
+            return (new() { Text = eagerText, Metadata = output?.Metadata }, false, false);
         }
 
         // If we are currently displaying cached outputs, but this specific output type is not cached,
         // avoid resolving it and hence starting compilation implicitly.
         if (compiled?.AutoLoadLazyOutputs != true)
         {
-            return (new() { Text = "(not cached, press Compile to load this)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false);
+            return (new() { Text = "(not cached, press Compile to load this)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false, false);
         }
 
         if (!outputLoading)
         {
-            return await loadAsync(compiled!.Input, file: file, outputType: output.Type);
+            _ = loadAsync(inputLoadId, compiled!.Input, file: file, outputType: output.Type);
         }
 
-        return (new() { Text = "" }, false);
+        return (new() { Text = "(loading...)", Metadata = CompiledFileOutputMetadata.SpecialMessage }, false, true);
 
-        async Task<(CompiledFileLazyResult Result, bool ResolvedLazyText)> loadAsync(CompilationInput input, string? file, string outputType)
+        async Task loadAsync(long loadId, CompilationInput input, string? file, string outputType)
         {
             outputLoading = true;
             await RefreshAsync();
 
-            CompiledFileLazyResult result;
-            bool success;
-            try
+            // The text will be cached and loaded synchronously next time (from `output.Text`).
+            await output.LoadAsync(new()
             {
-                // The text will be cached and loaded synchronously next time (from `output.Text`).
-                result = await output.LoadAsync(new()
+                OutputFactory = async () =>
                 {
-                    OutputFactory = async () =>
-                    {
-                        return await Worker.GetOutputAsync(input, file: file, outputType: outputType);
-                    },
-                });
-                success = true;
-            }
-            catch (Exception ex)
-            {
-                string error = ex is DotNetLabException e ? e.Message : ex.ToFullString();
-                result = new() { Text = error, Metadata = CompiledFileOutputMetadata.SpecialMessage };
-                success = false;
-            }
+                    return await Worker.GetOutputAsync(input, file: file, outputType: outputType);
+                },
+            });
 
             outputLoading = false;
             StateHasChanged();
-            return (result, success);
+
+            bool sameLoadId = loadId == inputLoadId;
+            await UpdateOutputDisplayAsync(
+                updateTimestampMode: getMode(sameLoadId, updateTimestampMode),
+                storeInCacheMode: getMode(sameLoadId, storeInCacheMode));
+            StateHasChanged();
+        }
+
+        static OutputActionMode getMode(bool sameLoadId, OutputActionMode mode)
+        {
+            return mode switch
+            {
+                // If input has changed during loading, retry.
+                _ when !sameLoadId => OutputActionMode.IfLazyTextIsResolved,
+                OutputActionMode.IfLazyTextIsResolved => OutputActionMode.Always,
+                _ => mode,
+            };
         }
     }
 

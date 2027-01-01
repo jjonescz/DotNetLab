@@ -457,7 +457,17 @@ public sealed class CompiledFileOutput
                 throw new InvalidOperationException($"For uncached lazy texts, {nameof(options.OutputFactory)} must be provided.");
             }
 
-            return options.OutputFactory().SelectAsTask(output =>
+            ValueTask<CompiledFileLazyResult> result;
+            try
+            {
+                result = options.OutputFactory();
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(handleException(ex));
+            }
+
+            return result.SelectAsTask(output =>
             {
                 Text = output.Text;
                 Metadata = output.Metadata;
@@ -494,7 +504,17 @@ public sealed class CompiledFileOutput
 
         if (text is Func<ValueTask<(string Text, CompiledFileOutputMetadata? Metadata)>> factoryWithMetadata)
         {
-            return factoryWithMetadata().SelectAsTask(output =>
+            ValueTask<(string Text, CompiledFileOutputMetadata? Metadata)> result;
+            try
+            {
+                result = factoryWithMetadata();
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(handleException(ex));
+            }
+
+            return result.SelectAsTask(output =>
             {
                 Text = output.Text;
                 Metadata = output.Metadata;
