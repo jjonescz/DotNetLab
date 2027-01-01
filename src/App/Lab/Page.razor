@@ -495,6 +495,8 @@
         public required DateTimeOffset End { get; init; }
 
         public required bool AutoLoadLazyOutputs { get; init; }
+        public OutputActionMode DeferredUpdateTimestampMode { get; set; }
+        public OutputActionMode DeferredStoreInCacheMode { get; set; }
 
         /// <summary>
         /// Only set if this <see cref="CompiledState"/> instance represents compiled (not cached) state
@@ -1575,10 +1577,24 @@
         }
         else
         {
+            updateTimestampMode = max(updateTimestampMode, comp.DeferredUpdateTimestampMode);
+            storeInCacheMode = max(storeInCacheMode, comp.DeferredStoreInCacheMode);
+
             var compiledOutput = comp.Output;
             var fileName = CurrentFileName;
             var outputInfo = GetOutput(outputType);
             var (result, resolvedLazyText, isLoading) = LoadOutputText(outputInfo, updateTimestampMode, storeInCacheMode);
+
+            if (isLoading)
+            {
+                comp.DeferredUpdateTimestampMode = updateTimestampMode;
+                comp.DeferredStoreInCacheMode = storeInCacheMode;
+            }
+            else
+            {
+                comp.DeferredUpdateTimestampMode = OutputActionMode.Never;
+                comp.DeferredStoreInCacheMode = OutputActionMode.Never;
+            }
 
             var state = await saveStateAsync(updateTimestamp: shouldPerformOutputAction(updateTimestampMode, resolvedLazyText, isLoading));
 
@@ -1631,6 +1647,11 @@
                 OutputActionMode.IfLazyTextIsResolved => resolvedLazyText,
                 _ => false,
             };
+        }
+
+        static OutputActionMode max(OutputActionMode first, OutputActionMode second)
+        {
+            return first > second ? first : second;
         }
 
         Task<SavedState> saveStateAsync(bool updateTimestamp)
