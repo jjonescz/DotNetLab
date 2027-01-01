@@ -303,7 +303,7 @@ internal abstract class FileLevelDirective(FileLevelDirective.ParseInfo info)
             {
                 var dependencies = CollectDependencies(context.Directives);
 
-                string targetFramework = context.TargetFramework?.ToString() ?? RefAssemblies.CurrentTargetFramework;
+                string targetFramework = context.TargetFramework?.ToString() ?? RuntimeInformation.CurrentTargetFramework;
 
                 var downloader = context.Services.GetRequiredService<INuGetDownloader>();
                 var result = await downloader.DownloadAsync(

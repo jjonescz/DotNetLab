@@ -43,7 +43,7 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <!-- ildasm runs inside an emulated Linux VM, not on the browser's platform. -->
+    <!-- Native tools run inside an emulated Linux VM, not on the browser's platform. -->
     <IlDasmRuntimeIdentifier>linux-musl-arm64</IlDasmRuntimeIdentifier>
   </PropertyGroup>
 
@@ -58,17 +58,16 @@
 
   <Import Project="..\..\eng\AppEntryPoint.targets" />
 
-  <ItemGroup>
-    <Content Update="$(IlDasmPath)" Link="wwwroot\ildasm" ContentRoot="$(IlDasmNativeDir)" />
-  </ItemGroup>
-
   <Target Name="AddBundledFileSizes"
           BeforeTargets="GetAssemblyAttributes"
-          DependsOnTargets="ResolvePackageAssets">
+          DependsOnTargets="ResolvePackageAssets;CollectBundledNativeToolFiles">
     <Error Condition="!Exists('$(IlDasmPath)')" Text="Bundled file not found: '$(IlDasmPath)'." />
+    <Error Condition="!Exists('$(Crossgen2Path)')" Text="Bundled file not found: '$(Crossgen2Path)'." />
     <ItemGroup>
-      <AssemblyMetadata Include="BundledFileSize.ildasm"
-                        Value="$([System.IO.File]::ReadAllBytes('$(IlDasmPath)').Length)" />
+      <_BundledNativeToolFile Update="@(_BundledNativeToolFile)"
+                              BundleSize="$([System.IO.File]::ReadAllBytes('%(FullPath)').Length)" />
+      <AssemblyMetadata Include="BundledFileSize.%(_BundledNativeToolFile.Filename)%(_BundledNativeToolFile.Extension)"
+                        Value="%(_BundledNativeToolFile.ToolName)|%(_BundledNativeToolFile.BundleSize)" />
     </ItemGroup>
   </Target>
 

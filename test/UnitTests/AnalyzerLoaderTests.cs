@@ -43,10 +43,10 @@ public sealed class AnalyzerLoaderTests
             ]);
 
         // The dependent is listed first so discovery must wait until all assemblies are loaded.
-        ImmutableArray<RefAssembly> analyzers =
+        ImmutableArray<AssemblyRecipe> analyzers =
         [
-            ToRef("DependantGenerator", generatorBytes),
-            .. includeDependency ? [ToRef("Helper", helperBytes)] : ImmutableArray<RefAssembly>.Empty,
+            ToRecipe("DependantGenerator", generatorBytes),
+            .. includeDependency ? [ToRecipe("Helper", helperBytes)] : ImmutableArray<AssemblyRecipe>.Empty,
         ];
 
         var alc = new AssemblyLoadContext(nameof(Load_HandlesGeneratorDependencies), isCollectible: true);
@@ -97,7 +97,7 @@ public sealed class AnalyzerLoaderTests
         var alc = new AssemblyLoadContext(nameof(Load_IgnoresUnloadableNonExtensionTypes), isCollectible: true);
         try
         {
-            var reference = AnalyzerLoader.Load(alc, [ToRef("GeneratorWithUnrelatedType", generatorBytes)],
+            var reference = AnalyzerLoader.Load(alc, [ToRecipe("GeneratorWithUnrelatedType", generatorBytes)],
                 runAnalyzers: true, NullLogger.Instance, out var diagnostics);
 
             diagnostics.Should().BeEmpty();
@@ -127,8 +127,8 @@ public sealed class AnalyzerLoaderTests
 
         // Same assembly twice: a #:package copy followed by the embedded BCL copy.
         var analyzers = ImmutableArray.Create(
-            ToRef("SampleGenerator", generatorBytes),
-            ToRef("SampleGenerator", generatorBytes));
+            ToRecipe("SampleGenerator", generatorBytes),
+            ToRecipe("SampleGenerator", generatorBytes));
 
         var alc = new AssemblyLoadContext(nameof(Load_SameNameAndVersion_InstantiatesGeneratorOnce), isCollectible: true);
         try
@@ -160,8 +160,8 @@ public sealed class AnalyzerLoaderTests
             MetadataReference.CreateFromFile(typeof(IIncrementalGenerator).Assembly.Location));
         var originalBytes = Emit("SampleGenerator", source, references);
         var changedBytes = Emit("SampleGenerator", source + "\npublic class AddedType;", references);
-        var original = ToRef("SampleGenerator", originalBytes);
-        var changed = ToRef("SampleGenerator", changedBytes);
+        var original = ToRecipe("SampleGenerator", originalBytes);
+        var changed = ToRecipe("SampleGenerator", changedBytes);
         var alc = new AssemblyLoadContext(nameof(Load_SameNameAndVersionDifferentModule_ReportsFailure), isCollectible: true);
         try
         {
@@ -241,7 +241,7 @@ public sealed class AnalyzerLoaderTests
         var alc = new AssemblyLoadContext(nameof(Load_DiscoversCSharpAnalyzersAndReportsConstructionFailures), isCollectible: true);
         try
         {
-            var reference = AnalyzerLoader.Load(alc, [ToRef("SampleAnalyzers", bytes), ToRef("SampleAnalyzers", bytes)],
+            var reference = AnalyzerLoader.Load(alc, [ToRecipe("SampleAnalyzers", bytes), ToRecipe("SampleAnalyzers", bytes)],
                 runAnalyzers, NullLogger.Instance, out var diagnostics);
 
             reference.GetGenerators(LanguageNames.CSharp).Should().ContainSingle();
@@ -299,17 +299,12 @@ public sealed class AnalyzerLoaderTests
         return ImmutableCollectionsMarshal.AsImmutableArray(stream.ToArray());
     }
 
-    /// <summary>
-    /// Creates a <see cref="RefAssembly"/> from the given name and bytes.
-    /// </summary>
-    /// <param name="name"></param>
-    /// <param name="bytes"></param>
-    /// <returns></returns>
-    private static RefAssembly ToRef(string name, ImmutableArray<byte> bytes) => new()
+    private static AssemblyRecipe ToRecipe(string name, ImmutableArray<byte> bytes) => new()
     {
         Name = name,
         FileName = name + ".dll",
-        Bytes = bytes,
+        Data = new(bytes, AssemblyDataFormat.Dll),
         Source = "Test",
+        LoadForExecution = false,
     };
 }

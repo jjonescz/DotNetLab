@@ -2,10 +2,10 @@ namespace DotNetLab;
 
 /// <summary>
 /// Runs Linux musl executables bundled as <c>lib{name}.so</c> in the app's native library directory
-/// (see <c>eng/IlDasm.targets</c>). Android only allows executing files from that directory,
+/// (see <c>eng/BundledNativeTools.targets</c>). Android only allows executing files from that directory,
 /// and bionic cannot load musl binaries, so they are started via the bundled musl dynamic loader.
 /// </summary>
-internal sealed class AndroidCommandExecutor : ICommandExecutor
+internal sealed class AndroidCommandExecutor(IServiceProvider services) : ICommandExecutor
 {
     private const string LoaderFileName = "libmusl.so";
 
@@ -22,7 +22,7 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
 
     private static readonly Lazy<(string NativeLibraryDir, string LibraryPath)> environment = new(CreateEnvironment);
 
-    private readonly DefaultCommandExecutor inner = new();
+    private readonly DefaultCommandExecutor inner = new(services);
 
     public ICommandExecution Begin() => new Execution(inner.Begin());
 
@@ -58,13 +58,19 @@ internal sealed class AndroidCommandExecutor : ICommandExecutor
     {
         public ValueTask DisposeAsync() => inner.DisposeAsync();
 
-        public Task<string> AddFileAsync<T>(
-            string fileName,
-            T arg,
-            Func<T, ArraySegment<byte>> bytes,
-            Func<T, Stream> stream)
+        public Task<string> AddFileAsync(string fileName, ByteArraySource bytes)
         {
-            return inner.AddFileAsync(fileName, arg, bytes, stream);
+            return inner.AddFileAsync(fileName, bytes);
+        }
+
+        public Task DeleteFileAsync(string fileName)
+        {
+            return inner.DeleteFileAsync(fileName);
+        }
+
+        public Task<string> ReadFileAsTextAsync(string fileName)
+        {
+            return inner.ReadFileAsTextAsync(fileName);
         }
 
         public Task<CommandResult> RunAsync(string fileName, IEnumerable<string>? arguments = null)

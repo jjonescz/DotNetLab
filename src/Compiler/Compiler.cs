@@ -26,6 +26,7 @@ public sealed class Compiler(
     ILogger<Compiler> logger,
     ILoggerFactory loggerFactory,
     IlDasmDisassembler ilDasmDisassembler,
+    ToolAsmDisassembler asmDisassembler,
     CompilerConfiguration compilerSelection)
     : ICompiler
 {
@@ -85,8 +86,8 @@ public sealed class Compiler(
 
     public async ValueTask<CompiledAssembly> CompileAsync(
         CompilationInput input,
-        ImmutableDictionary<string, PathOrData>? assemblies,
-        ImmutableDictionary<string, PathOrData>? builtInAssemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? builtInAssemblies,
         AssemblyLoadContext alc)
     {
         if (LastResult is { } cached)
@@ -128,8 +129,8 @@ public sealed class Compiler(
 
     private async ValueTask<LiveCompilationResult> CompileNoCacheAsync(
         CompilationInput compilationInput,
-        ImmutableDictionary<string, PathOrData>? assemblies,
-        ImmutableDictionary<string, PathOrData>? builtInAssemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies,
+        IReadOnlyDictionary<string, AssemblyRecipe>? builtInAssemblies,
         AssemblyLoadContext alc)
     {
         const string projectName = "TestProject";
@@ -157,7 +158,7 @@ public sealed class Compiler(
 
         // If we have a configuration, compile and execute it.
         ImmutableArray<Diagnostic> configDiagnostics;
-        ImmutableDictionary<string, PathOrData>? compilerAssemblies = null;
+        IReadOnlyDictionary<string, AssemblyRecipe>? compilerAssemblies = null;
         if (compilationInput.Configuration is { } configuration)
         {
             (bool configExecutionSuccess, configDiagnostics) = await executeConfigurationAsync(configuration);
@@ -471,9 +472,7 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getIlAsync(peFile));
-#pragma warning restore CA2025
+                        return new(getIlAsync());
                     },
                 },
                 new()
@@ -482,9 +481,7 @@ public sealed class Compiler(
                     Label = "Sequence points",
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getSequencePoints(peFile));
-#pragma warning restore CA2025
+                        return new(getSequencePoints());
                     },
                 },
                 new()
@@ -494,9 +491,7 @@ public sealed class Compiler(
                     Language = CompiledAssembly.CSharpLanguageId,
                     LazyText = () =>
                     {
-#pragma warning disable CA2025 // Do not pass 'IDisposable' instances into unawaited tasks - LiveCompilationResult owns the peFile and it should be disposed only when outputs are no longer needed
-                        return new(getCSharpAsync(peFile));
-#pragma warning restore CA2025
+                        return new(getCSharpAsync());
                     },
                 },
                 getAsmOutput(),
@@ -615,11 +610,16 @@ public sealed class Compiler(
             return (true, diagnostics);
         }
 
-        MetadataReference[] getConfigurationReferences(ImmutableDictionary<string, PathOrData> assemblies)
+        MetadataReference[] getConfigurationReferences(IReadOnlyDictionary<string, AssemblyRecipe> assemblies)
         {
-            return [
+            return
+            [
                 ..references.Metadata,
-                ..assemblies.Values.Select(MetadataReference.LoadFromBytesOrDisk),
+                ..assemblies.Values.Select(static (recipe) =>
+                {
+                    recipe.EnsureDllFormat(WebcilUtil.Instance);
+                    return AssemblyMetadata.CreateFromByteArraySource(recipe.Data.Bytes).GetReference();
+                }),
             ];
         }
 
@@ -975,7 +975,7 @@ public sealed class Compiler(
             }
         }
 
-        async Task<string> getIlAsync(PeFileWithPdbStream? peFile)
+        async Task<string> getIlAsync()
         {
             if (peFile is null)
             {
@@ -1028,7 +1028,7 @@ public sealed class Compiler(
         }
 
         // Inspired by https://github.com/icsharpcode/ILSpy/pull/1040.
-        async Task<string> getSequencePoints(PeFileWithPdbStream? peFile)
+        async Task<string> getSequencePoints()
         {
             if (peFile is null)
             {
@@ -1090,7 +1090,7 @@ public sealed class Compiler(
             return result.ToString();
         }
 
-        async Task<string> getCSharpAsync(PeFileWithPdbStream? peFile)
+        async Task<string> getCSharpAsync()
         {
             if (peFile is null)
             {
@@ -1122,6 +1122,35 @@ public sealed class Compiler(
         }
 
         CompiledFileOutput getAsmOutput()
+        {
+            if (compilationInput.Preferences.AsmDisassembler == AsmDisassembler.Live)
+            {
+                return getLiveAsmOutput();
+            }
+
+            return new()
+            {
+                Type = "asm",
+                Label = "Asm",
+                Language = "x86",
+                LazyText = () =>
+                {
+                    if (peFile is null)
+                    {
+                        return new("");
+                    }
+
+                    if (compilationInput.Preferences.AsmDisassembler != AsmDisassembler.Crossgen)
+                    {
+                        throw new NotSupportedException($"Unrecognized ASM disassembler: {compilationInput.Preferences.AsmDisassembler}");
+                    }
+
+                    return new(asmDisassembler.DisassembleAsync(peFile.PeStream, references.Assemblies));
+                },
+            };
+        }
+
+        CompiledFileOutput getLiveAsmOutput()
         {
             var disassembler = services.GetService<IJitAsmDisassembler>();
 
@@ -1329,7 +1358,7 @@ public sealed class Compiler(
     }
 }
 
-internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResolver> logger, ImmutableArray<RefAssembly> references) : ICSharpCode.Decompiler.Metadata.IAssemblyResolver
+internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResolver> logger, ImmutableArray<AssemblyRecipe> references) : ICSharpCode.Decompiler.Metadata.IAssemblyResolver
 {
     public IDisposable? BeginSnapshot()
     {
@@ -1348,9 +1377,7 @@ internal sealed class DecompilerAssemblyResolver(ILogger<DecompilerAssemblyResol
         {
             if (r.Name.Equals(reference.Name, StringComparison.OrdinalIgnoreCase))
             {
-#pragma warning disable CA2000 // Dispose objects before losing scope - ownership transferred to PEFile
-                var peReader = new PEReader(r.Bytes);
-#pragma warning restore CA2000
+                var peReader = PEReader.FromAssemblyRecipe(r);
                 return new ICSharpCode.Decompiler.Metadata.PEFile(r.FileName, peReader);
             }
         }
@@ -1764,7 +1791,7 @@ internal sealed class LiveCompilationResult(Action dispose) : IDisposable
     /// <summary>
     /// Assemblies used to compile <see cref="CompilationInput.Configuration"/>.
     /// </summary>
-    public required ImmutableDictionary<string, PathOrData>? CompilerAssemblies { get; init; }
+    public required IReadOnlyDictionary<string, AssemblyRecipe>? CompilerAssemblies { get; init; }
 
     /// <summary>
     /// Set to <see langword="null"/> if the default options were used.

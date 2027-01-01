@@ -377,6 +377,33 @@
                                                 Label="Full IL" />
                             }
                             break;
+                        case "asm":
+                            {
+                                <FluentSelect @bind-SelectedOption:get="savedState.AsmDisassembler"
+                                              @bind-SelectedOption:set="(v) => ChangePreferencesAsync((s) => s with { AsmDisassembler = v })"
+                                              Items="Enum.GetValues<AsmDisassembler>()"
+                                              OptionText="getAsmDisassemblerLabel"
+                                              OptionTitle="getAsmDisassemblerTitle"
+                                              Width="max-content"
+                                              AriaLabel="Disassembler"
+                                              AdditionalAttributes="@(new Dictionary<string, object>() { ["title"] = "Disassembler tool to use" })">
+                                </FluentSelect>
+
+                                static string getAsmDisassemblerLabel(AsmDisassembler asmDisassembler) => asmDisassembler switch
+                                {
+                                    AsmDisassembler.Live => "Live",
+                                    AsmDisassembler.Crossgen => "Crossgen2",
+                                    _ => asmDisassembler.ToString(),
+                                };
+
+                                static string getAsmDisassemblerTitle(AsmDisassembler asmDisassembler) => asmDisassembler switch
+                                {
+                                    AsmDisassembler.Live => "Live disassembly from process memory",
+                                    AsmDisassembler.Crossgen => "Crossgen2 (native tool)",
+                                    _ => asmDisassembler.ToString(),
+                                };
+                            }
+                            break;
                         case CompiledAssembly.DiagnosticsOutputType:
                             {
                                 <FluentCheckbox @bind-Value:get="savedState.ExcludeSingleFileNameInDiagnostics"
@@ -621,7 +648,7 @@
         => loadingOutputState is not null && ReferenceEquals(currentOutput, loadingOutputState);
 
     private bool OutputHasToolbar
-        => DisplayOutputType is "tree" or "gcs" or "html" or "il" or CompiledAssembly.DiagnosticsOutputType;
+        => DisplayOutputType is "tree" or "gcs" or "html" or "il" or "asm" or CompiledAssembly.DiagnosticsOutputType;
 
     public Page()
     {

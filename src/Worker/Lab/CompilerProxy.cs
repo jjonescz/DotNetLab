@@ -1,8 +1,7 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
+using System.Collections.Frozen;
 using System.Runtime.Loader;
 
 namespace DotNetLab.Lab;
@@ -10,20 +9,38 @@ namespace DotNetLab.Lab;
 /// <summary>
 /// Can load our compiler project with any given Roslyn/Razor compiler version as dependency.
 /// </summary>
-internal sealed class CompilerProxy(
-    IOptions<CompilerProxyOptions> options,
-    ILogger<CompilerProxy> logger,
-    DependencyRegistry dependencyRegistry,
-    CompilerDependencyProvider compilerDependencies,
-    AssemblyDownloader assemblyDownloader,
-    CompilerLoaderServices loaderServices,
-    IServiceProvider serviceProvider)
-    : ICompilerAssemblyLoader
+internal sealed class CompilerProxy : ICompilerAssemblyLoader
 {
     public static readonly string CompilerAssemblyName = "DotNetLab.Compiler";
 
-    private readonly ConcurrentDictionary<string, LoadedAssembly> builtInAssemblyCache = [];
+    private readonly IOptions<CompilerProxyOptions> options;
+    private readonly ILogger<CompilerProxy> logger;
+    private readonly DependencyRegistry dependencyRegistry;
+    private readonly CompilerDependencyProvider compilerDependencies;
+    private readonly AssemblyDownloader assemblyDownloader;
+    private readonly CompilerLoaderServices loaderServices;
+    private readonly IServiceProvider serviceProvider;
+    private readonly Lock builtInAssembliesGuard = new();
+    private Task<IReadOnlyDictionary<string, AssemblyRecipe>>? builtInAssemblies;
     private LoadedCompiler? loaded;
+
+    public CompilerProxy(
+        IOptions<CompilerProxyOptions> options,
+        ILogger<CompilerProxy> logger,
+        DependencyRegistry dependencyRegistry,
+        CompilerDependencyProvider compilerDependencies,
+        AssemblyDownloader assemblyDownloader,
+        CompilerLoaderServices loaderServices,
+        IServiceProvider serviceProvider)
+    {
+        this.options = options;
+        this.logger = logger;
+        this.dependencyRegistry = dependencyRegistry;
+        this.compilerDependencies = compilerDependencies;
+        this.assemblyDownloader = assemblyDownloader;
+        this.loaderServices = loaderServices;
+        this.serviceProvider = serviceProvider;
+    }
 
     public async Task<CompiledAssembly> CompileAsync(CompilationInput input)
     {
@@ -57,19 +74,17 @@ internal sealed class CompilerProxy(
                 }
             }
 
-            if (input.Configuration is not null && loaded.DllAssemblies is null)
-            {
-                var assemblies = loaded.Assemblies ?? await LoadAssembliesAsync();
-                loaded.DllAssemblies = assemblies.ToImmutableDictionary(p => p.Key, p => p.Value.PathOrDataAsDll);
-
-                var builtInAssemblies = await LoadAssembliesAsync(builtInOnly: true);
-                loaded.BuiltInDllAssemblies = builtInAssemblies.ToImmutableDictionary(p => p.Key, p => p.Value.PathOrDataAsDll);
-            }
+            // Only the Configuration is compiled against the compiler assemblies, avoid downloading them otherwise.
+            var builtInAssemblies = input.Configuration is not null ? await GetBuiltInAssembliesAsync() : null;
 
             CompiledAssembly result;
             using (loaded.LoadContext.EnterContextualReflection())
             {
-                result = await loaded.Compiler.CompileAsync(input, loaded.DllAssemblies, loaded.BuiltInDllAssemblies, loaded.LoadContext);
+                result = await loaded.Compiler.CompileAsync(
+                    input,
+                    loaded.Assemblies ?? builtInAssemblies,
+                    builtInAssemblies,
+                    loaded.LoadContext);
             }
 
             if (loaded.LoadContext is CompilerLoader { LastFailure: { } failure })
@@ -109,41 +124,31 @@ internal sealed class CompilerProxy(
         }
     }
 
-    async Task<ImmutableDictionary<string, PathOrData>> ICompilerAssemblyLoader.LoadBuiltInCompilerAssembliesAsync()
+    Task<IReadOnlyDictionary<string, AssemblyRecipe>> ICompilerAssemblyLoader.GetBuiltInCompilerAssembliesAsync()
     {
-        var assemblies = await LoadAssembliesAsync(builtInOnly: true);
-        return assemblies.ToImmutableDictionary(
-            static p => p.Key,
-            static p => p.Value.PathOrDataAsDll);
+        return GetBuiltInAssembliesAsync();
     }
 
-    private async Task<ImmutableDictionary<string, LoadedAssembly>> LoadAssembliesAsync(bool builtInOnly = false)
+    private Task<IReadOnlyDictionary<string, AssemblyRecipe>> GetBuiltInAssembliesAsync()
     {
-        var assemblies = ImmutableDictionary.CreateBuilder<string, LoadedAssembly>();
-
-        if (!builtInOnly)
+        lock (builtInAssembliesGuard)
         {
-            await foreach (var dep in dependencyRegistry.GetAssembliesAsync())
+            // Failures (e.g., network errors) are not cached, so the next call tries again.
+            if (builtInAssemblies is null or { IsFaulted: true } or { IsCanceled: true })
             {
-                if (assemblies.ContainsKey(dep.Name))
-                {
-                    logger.LogWarning("Assembly already loaded from another dependency: {Name}", dep.Name);
-                }
-
-                assemblies[dep.Name] = dep;
+                builtInAssemblies = LoadBuiltInAssembliesAsync();
             }
-        }
 
-        // All assemblies depending on Roslyn/Razor need to be reloaded
-        // to avoid type mismatches between assemblies from different contexts.
-        // If they are not loaded from the registry, we will reload the built-in ones.
-        // We preload all built-in ones that our Compiler project depends on here
-        // (we cannot do that inside the AssemblyLoadContext because of async).
+            return builtInAssemblies;
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<string, AssemblyRecipe>> LoadBuiltInAssembliesAsync()
+    {
         IEnumerable<string> names =
         [
             CompilerAssemblyName,
-            ..CompilerInfo.Roslyn.AssemblyNames,
-            ..CompilerInfo.Razor.AssemblyNames,
+            .. CompilerInfo.Razor.AssemblyNames, // includes Roslyn assemblies
             "Microsoft.CodeAnalysis.VisualBasic",
             "Microsoft.CodeAnalysis.Scripting",
             "Microsoft.CodeAnalysis.CSharp.Scripting",
@@ -160,42 +165,76 @@ internal sealed class CompilerProxy(
             "Microsoft.CodeAnalysis.CSharp.CodeStyle.UnitTests", // RoslynCodeStyleAccess project produces this assembly
             "Microsoft.CodeAnalysis.Workspaces.UnitTests", // RoslynWorkspaceAccess project produces this assembly
         ];
-        var namesToLoad = names.Where(name => !assemblies.ContainsKey(name)).ToList();
-        var loadTasks = namesToLoad
-            .Where(name => !builtInAssemblyCache.ContainsKey(name))
-            .Select(async name =>
-            {
-                var assembly = await LoadAssemblyAsync(name);
-                return builtInAssemblyCache.GetOrAdd(name, assembly);
-            });
-        await Task.WhenAll(loadTasks);
-        foreach (var name in namesToLoad)
+
+        var recipes = await Task.WhenAll(names.Select(LoadAssemblyAsync));
+
+        return recipes.ToFrozenDictionary(static recipe => recipe.Name);
+    }
+
+    private async Task<IReadOnlyDictionary<string, AssemblyRecipe>> LoadAssembliesAsync()
+    {
+        var assemblies = new Dictionary<string, AssemblyRecipe>();
+
+        await foreach (var dep in dependencyRegistry.GetAssembliesAsync())
         {
-            assemblies.Add(name, builtInAssemblyCache[name]);
+            if (assemblies.ContainsKey(dep.Name))
+            {
+                logger.LogWarning("Assembly already loaded from another dependency: {Name}", dep.Name);
+            }
+
+            assemblies[dep.Name] = dep;
+        }
+
+        // All assemblies depending on Roslyn/Razor need to be reloaded
+        // to avoid type mismatches between assemblies from different contexts.
+        // If they are not loaded from the registry, we will reload the built-in ones.
+        // We preload all built-in ones that our Compiler project depends on here
+        // (we cannot do that inside the AssemblyLoadContext because of async).
+        foreach (var (name, assembly) in await GetBuiltInAssembliesAsync())
+        {
+            assemblies.TryAdd(name, assembly);
         }
 
         logger.LogDebug("Available assemblies ({Count}): {Assemblies}",
             assemblies.Count,
             assemblies.Keys.JoinToString(", "));
 
-        return assemblies.ToImmutableDictionary();
+        return assemblies;
     }
 
-    private async Task<LoadedAssembly> LoadAssemblyAsync(string name)
+    private async Task<AssemblyRecipe> LoadAssemblyAsync(string name)
     {
         return new()
         {
             Name = name,
-            Data = options.Value.LoadAssembliesFromDisk
-                ? (options.Value.BuiltInAssemblyProvider is { } provider ? await provider(name) : default)
-                : await assemblyDownloader.DownloadAsync(name),
-            Format = options.Value.AssembliesAreAlwaysInDllFormat ? AssemblyDataFormat.Dll : AssemblyDataFormat.Webcil,
+            FileName = name + ".dll",
+            Data = new(
+                await LoadAssemblyBytesAsync(name),
+                options.Value.AssembliesAreAlwaysInDllFormat ? AssemblyDataFormat.Dll : AssemblyDataFormat.Webcil),
+            Source = "Built-in",
+            LoadForExecution = false,
         };
+    }
+
+    private async Task<ByteArraySourceUnion> LoadAssemblyBytesAsync(string name)
+    {
+        if (!options.Value.LoadAssembliesFromDisk)
+        {
+            return await assemblyDownloader.DownloadAsync(name);
+        }
+
+        if (options.Value.BuiltInAssemblyProvider is { } provider &&
+            await provider(name) is { IsDefault: false } bytes)
+        {
+            return bytes;
+        }
+
+        return Util.GetAssemblyDiskPath(name);
     }
 
     private async Task<LoadedCompiler> LoadCompilerAsync(bool onlyLoadBuiltInCompiler)
     {
-        ImmutableDictionary<string, LoadedAssembly>? assemblies = null;
+        IReadOnlyDictionary<string, AssemblyRecipe>? assemblies = null;
         var registryIteration = dependencyRegistry.Iteration;
         var registryIsEmpty = dependencyRegistry.IsEmpty;
         var loadBuiltInCompiler = onlyLoadBuiltInCompiler || registryIsEmpty;
@@ -248,23 +287,7 @@ internal sealed class CompilerProxy(
         /// <summary>
         /// If a custom (not the built-in) compiler version is required, its assemblies will be loaded here.
         /// </summary>
-        public required ImmutableDictionary<string, LoadedAssembly>? Assemblies { get; init; }
-
-        /// <summary>
-        /// If Configuration is provided, the compiler needs Roslyn DLLs to compile the Configuration against.
-        /// This property is used to cache the DLL paths or bytes.
-        /// It is computed from <see cref="Assemblies"/> (if a custom compiler is used)
-        /// or from <see cref="LoadAssembliesAsync"/> (if the built-in compiler is used).
-        /// </summary>
-        public ImmutableDictionary<string, PathOrData>? DllAssemblies { get; set; }
-
-        /// <summary>
-        /// Similar to <see cref="DllAssemblies"/>, but always contains the built-in Roslyn DLLs.
-        /// These are used if the user specifies a custom compiler version that is older than the built-in one
-        /// (in which case using the custom DLLs would fail). Currently, we don't check the compiler version,
-        /// we just try these built-in ones when compilation with <see cref="DllAssemblies"/> fails.
-        /// </summary>
-        public ImmutableDictionary<string, PathOrData>? BuiltInDllAssemblies { get; set; }
+        public required IReadOnlyDictionary<string, AssemblyRecipe>? Assemblies { get; init; }
 
         public void Dispose()
         {
@@ -294,7 +317,7 @@ internal sealed record CompilerLoaderServices(
 
 internal sealed class CompilerLoader(
     CompilerLoaderServices services,
-    IReadOnlyDictionary<string, LoadedAssembly> knownAssemblies,
+    IReadOnlyDictionary<string, AssemblyRecipe> knownAssemblies,
     int iteration)
     : AssemblyLoadContext(nameof(CompilerLoader) + iteration, isCollectible: true)
 {
@@ -335,16 +358,8 @@ internal sealed class CompilerLoader(
             {
                 services.Logger.LogDebug("> {AssemblyName}", assemblyName);
 
-                if (loadedAssembly.Data.IsDefault)
-                {
-                    Debug.Assert(loadedAssembly.Format == AssemblyDataFormat.Dll);
-                    loaded = base.LoadFromAssemblyPath(loadedAssembly.DiskPath);
-                    loadedAssemblies.Add(name, loaded);
-                    return loaded;
-                }
-
-                var bytes = ImmutableCollectionsMarshal.AsArray(loadedAssembly.Data)!;
-                loaded = LoadFromStream(new MemoryStream(bytes));
+                loadedAssembly.EnsureDllFormat(WebcilUtil.Instance);
+                loaded = this.LoadFromByteArraySource(loadedAssembly.Data.Bytes);
                 loadedAssemblies.Add(name, loaded);
                 return loaded;
             }

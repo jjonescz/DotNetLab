@@ -7,7 +7,7 @@ public sealed class JitAsmDisassembler : IJitAsmDisassembler
 {
     private static readonly Lock syncRoot = new();
 
-    public string Disassemble(MemoryStream emitStream, ImmutableArray<RefAssembly> references)
+    public string Disassemble(MemoryStream emitStream, ImmutableArray<AssemblyRecipe> references)
     {
         // Runtime EventListener reconfiguration is process-wide.
         lock (syncRoot)
@@ -16,7 +16,7 @@ public sealed class JitAsmDisassembler : IJitAsmDisassembler
         }
     }
 
-    private static string DisassembleCore(MemoryStream emitStream, ImmutableArray<RefAssembly> references)
+    private static string DisassembleCore(MemoryStream emitStream, ImmutableArray<AssemblyRecipe> references)
     {
         var alc = new ExecutorLoader(references);
         try

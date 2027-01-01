@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.Emit;
 using Microsoft.CodeAnalysis.Text;
 using System.Numerics;
 using System.Reflection.Emit;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 
 namespace DotNetLab;
@@ -14,18 +15,15 @@ public static class CodeAnalysisUtil
 {
     private static EmitOptions DefaultEmitOptions => field ??= new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb);
 
-    extension(RoslynCompletionItem item)
+    extension(AssemblyMetadata)
     {
-        public static string InsertionTextPropertyName => "InsertionText";
-
-        public RoslynCompletionItem WithProperty(string name, string value)
+        public static AssemblyMetadata CreateFromByteArraySource(ByteArraySource source)
         {
-            return item.WithProperties(item.Properties.SetItem(name, value));
-        }
-
-        public RoslynCompletionItem WithInsertionText(string value)
-        {
-            return item.WithProperty(RoslynCompletionItem.InsertionTextPropertyName, value);
+            return source.TryGetFilePath() is { } filePath
+                ? AssemblyMetadata.CreateFromFile(filePath)
+                : source.TryGetStreamFast(out var stream, out var shouldDispose, ifByteArray: Then.Ignore, ifFile: Then.Assert)
+                ? AssemblyMetadata.CreateFromStream(stream, leaveOpen: !shouldDispose)
+                : AssemblyMetadata.CreateFromImage(source.LoadBytes());
         }
     }
 
@@ -81,15 +79,29 @@ public static class CodeAnalysisUtil
         }
     }
 
-    extension(MetadataReference)
+    extension(PEReader)
     {
-        public static PortableExecutableReference LoadFromBytesOrDisk(PathOrData source)
+        public static PEReader FromAssemblyRecipe(AssemblyRecipe recipe)
         {
-            return source switch
-            {
-                string path => MetadataReference.CreateFromFile(path),
-                ImmutableArray<byte> bytes => MetadataReference.CreateFromImage(bytes),
-            };
+            recipe.EnsureDllFormat(WebcilUtil.Instance);
+            return recipe.Data.Bytes.TryGetStreamFast(out var stream, out var shouldDispose, ifByteArray: Then.Ignore, ifFile: Then.Load)
+                ? new PEReader(stream, shouldDispose ? PEStreamOptions.Default : PEStreamOptions.LeaveOpen)
+                : new PEReader(recipe.Data.Bytes.LoadBytes());
+        }
+    }
+
+    extension(RoslynCompletionItem item)
+    {
+        public static string InsertionTextPropertyName => "InsertionText";
+
+        public RoslynCompletionItem WithProperty(string name, string value)
+        {
+            return item.WithProperties(item.Properties.SetItem(name, value));
+        }
+
+        public RoslynCompletionItem WithInsertionText(string value)
+        {
+            return item.WithProperty(RoslynCompletionItem.InsertionTextPropertyName, value);
         }
     }
 

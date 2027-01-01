@@ -36,7 +36,7 @@ internal sealed class ConfigCollector : IConfig
     private readonly List<Func<ImmutableArray<SourceFile>, ImmutableArray<SourceFile>>> additionalSources = new();
     private readonly List<Func<RefAssemblyList, RefAssemblyList>> references = new();
     private readonly List<Func<RefAssemblyList>> additionalReferences = new();
-    private readonly List<Func<ImmutableArray<RefAssembly>>> additionalAnalyzers = new();
+    private readonly List<Func<ImmutableArray<AssemblyRecipe>>> additionalAnalyzers = new();
 
     public bool HasParseOptions => cSharpParseOptions.Count > 0;
     public bool HasCompilationOptions => cSharpCompilationOptions.Count > 0;
@@ -98,18 +98,18 @@ internal sealed class ConfigCollector : IConfig
         additionalReferences.Add(configure);
     }
 
-    public void AdditionalAnalyzers(Func<ImmutableArray<RefAssembly>> configure)
+    public void AdditionalAnalyzers(Func<ImmutableArray<AssemblyRecipe>> configure)
     {
         additionalAnalyzers.Add(configure);
     }
 
-    public ImmutableArray<RefAssembly> ConfigureAnalyzers()
+    public ImmutableArray<AssemblyRecipe> ConfigureAnalyzers()
     {
         if (additionalAnalyzers.Count == 0)
         {
             return [];
         }
-        var builder = ImmutableArray.CreateBuilder<RefAssembly>(additionalAnalyzers.Count);
+        var builder = ImmutableArray.CreateBuilder<AssemblyRecipe>(additionalAnalyzers.Count);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var configure in additionalAnalyzers)
         {
@@ -175,7 +175,7 @@ internal interface IConfig
     void AdditionalSources(Func<ImmutableArray<SourceFile>, ImmutableArray<SourceFile>> configure);
     void References(Func<RefAssemblyList, RefAssemblyList> configure);
     void AdditionalReferences(Func<RefAssemblyList> configure);
-    void AdditionalAnalyzers(Func<ImmutableArray<RefAssembly>> configure);
+    void AdditionalAnalyzers(Func<ImmutableArray<AssemblyRecipe>> configure);
 }
 
 public sealed record ExtendedEmitOptions(EmitOptions EmitOptions)

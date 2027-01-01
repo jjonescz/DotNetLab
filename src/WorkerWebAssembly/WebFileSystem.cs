@@ -138,7 +138,7 @@ public sealed class WebFileInfo : IFileInfo
     public required string Name { get; init; }
 
     [SupportedOSPlatform("browser")]
-    public async ValueTask<PathOrData> GetPathOrDataAsync()
+    public async ValueTask<ByteArraySourceUnion> GetBytesAsync()
     {
         if (Id is not { } id)
         {
@@ -150,7 +150,7 @@ public sealed class WebFileInfo : IFileInfo
             using var buffer = await WebFileSystemInterop.GetFileDataAsync(id);
             var bytes = new byte[buffer.GetPropertyAsInt32("byteLength")];
             WebFileSystemInterop.CopyFileData(buffer, bytes);
-            return ImmutableCollectionsMarshal.AsImmutableArray(bytes);
+            return bytes;
         }
         catch (Exception ex)
         {

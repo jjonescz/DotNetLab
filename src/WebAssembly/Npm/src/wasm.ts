@@ -43,19 +43,64 @@ export async function removeAddedFiles(): Promise<void> {
     addedFiles.clear();
 }
 
+export async function deleteFile(file: string): Promise<void> {
+    const vm = await getOrCreateVm();
+    try {
+        await vm.exec('rm', ['-f', file]);
+    } catch {
+        // Ignore errors
+    }
+}
+
+export async function readFile(file: string): Promise<string> {
+    const vm = await getOrCreateVm();
+    const result = await vm.exec('cat', [file]);
+    if (result.exitCode !== 0) {
+        throw new Error(`Failed to read '${file}': ${result.stderr}`);
+    }
+    return result.stdout;
+}
+
 export async function runCommand(
     file: string,
     args?: readonly string[],
-    exactUncompressedByteLength?: number,
+    files: readonly string[] = [],
+    exactUncompressedByteLengths: readonly number[] = [],
 ): Promise<ExecResult<string>> {
-    const [vm, guestPath] = await Promise.all([
+    if (files.length !== exactUncompressedByteLengths.length) {
+        throw new Error(
+            `Failed to stage '${file}': expected one file size per bundled file, ` +
+            `received ${exactUncompressedByteLengths.length} for ${files.length} files`,
+        );
+    }
+
+    const staged = files.length === 0 ? [file] : files;
+    const mainFileIndex = staged.indexOf(file);
+    if (mainFileIndex < 0) {
+        throw new Error(`Failed to stage '${file}': the executable was not included in its bundled files`);
+    }
+
+    const guestPathsPromise = Promise.all(staged.map((stagedFile, index) =>
+        ensureFile(stagedFile, { exactUncompressedByteLength: exactUncompressedByteLengths[index] })));
+    const [vm, guestPaths] = await Promise.all([
         getOrCreateVm(),
-        ensureFile(file, { exactUncompressedByteLength }),
+        guestPathsPromise,
     ]);
-    return exactUncompressedByteLength === undefined
-        ? await vm.exec(guestPath, args)
-        // Direct exec returns ETXTBSY for host-backed shared-memory files.
-        : await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
+    const guestPath = guestPaths[mainFileIndex];
+    if (exactUncompressedByteLengths[mainFileIndex] === undefined) {
+        return await vm.exec(guestPath, args);
+    }
+
+    const nativeLibraries = guestPaths.filter(path => path.endsWith('.so'));
+    if (nativeLibraries.length > 0) {
+        const copy = await vm.exec('cp', ['-f', ...nativeLibraries, '/lib/']);
+        if (copy.exitCode !== 0) {
+            throw new Error(`Failed to install bundled native libraries: ${copy.stderr}`);
+        }
+    }
+
+    // Direct exec returns ETXTBSY for host-backed shared-memory files.
+    return await vm.exec('/lib/ld-musl-aarch64.so.1', [guestPath, ...(args ?? [])]);
 }
 
 function getOrCreateVm(): Promise<KernelInstance> {

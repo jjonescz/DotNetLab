@@ -10,13 +10,14 @@
 
     <ApplicationTitle>.NET Lab</ApplicationTitle>
     <ApplicationId>me.janjones.dotnetlab</ApplicationId>
+    <ApplicationId Condition="'$(Configuration)' == 'Debug'">$(ApplicationId).debug</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
     <MauiAndroidSystemBarsUseMauiChrome>true</MauiAndroidSystemBarsUseMauiChrome>
 
-    <!-- Watch can pass an empty global RuntimeIdentifier to its no-build launch after selecting a device. -->
-    <RuntimeIdentifiers Condition="'$(DotNetLabWatchBuild)' == 'true' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifiers>
+    <!-- Keep both common ABIs available because Watch selects the device after the initial build. -->
+    <RuntimeIdentifiers Condition="'$(DotNetLabWatchBuild)' == 'true' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
     <!-- CI validates the production ABI; local builds default to the x64 emulator. -->
     <RuntimeIdentifier Condition="'$(CI)' == '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-x64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(CI)' != '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>

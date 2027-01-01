@@ -15,37 +15,28 @@ internal static class RefAssemblyMetadata
 
     public static ImmutableArray<PortableExecutableReference> All => all.Value;
 
-    public static ImmutableArray<PortableExecutableReference> Create(ImmutableArray<RefAssembly> assemblies)
+    public static ImmutableArray<PortableExecutableReference> Create(ImmutableArray<AssemblyRecipe> assemblies)
     {
         var builder = ImmutableArray.CreateBuilder<PortableExecutableReference>(assemblies.Length);
 
         foreach (var assembly in assemblies)
         {
-            DocumentationProvider? documentation;
-            if (!assembly.Documentation.IsDefaultOrEmpty)
+            var documentation = assembly.Documentation?.Value switch
             {
-                documentation = XmlDocumentationProvider.CreateFromBytes(
-                    ImmutableCollectionsMarshal.AsArray(assembly.Documentation)!);
-            }
-            else if (assembly.DocumentationResourceName is { } resourceName)
-            {
-                documentation = new ManifestResourceDocumentationProvider(
-                    resourceName,
-                    assembly.DocumentationResourceAssembly);
-            }
-            else if (assembly.DocumentationLoader is { } loader)
-            {
-                documentation = new AsyncDocumentationProvider(loader);
-            }
-            else
-            {
-                documentation = null;
-            }
+                null => null,
+                byte[] bytes => XmlDocumentationProvider.CreateFromBytes(bytes),
+                EmbeddedResource resource => new ManifestResourceDocumentationProvider(resource.Name, resource.Assembly),
+                Func<Task<ImmutableArray<byte>>> loader => new AsyncDocumentationProvider(loader),
+                _ => throw new NotSupportedException($"Unsupported documentation type: {assembly.Documentation.Value.GetType()}"),
+            };
+
+            assembly.EnsureDllFormat(WebcilUtil.Instance);
 
 #pragma warning disable CA2000 // Dispose objects before losing scope - ownership transferred to the reference
-            var reference = AssemblyMetadata.CreateFromImage(assembly.Bytes)
-                .GetReference(documentation, filePath: assembly.FileName, display: assembly.FileName);
+            var metadata = AssemblyMetadata.CreateFromByteArraySource(assembly.Data.Bytes);
 #pragma warning restore CA2000
+
+            var reference = metadata.GetReference(documentation, filePath: assembly.FileName, display: assembly.FileName);
 
             if (documentation is AsyncDocumentationProvider asyncDocumentation)
             {
@@ -58,15 +49,22 @@ internal static class RefAssemblyMetadata
         return builder.DrainToImmutable();
     }
 
-    public static PortableExecutableReference CreateCompilerReference(string assemblyName, PathOrData source)
+    public static PortableExecutableReference CreateCompilerReference(string assemblyName, AssemblyRecipe source)
     {
-        return source switch
-        {
-            string path => MetadataReference.CreateFromFile(path,
-                documentation: createDocumentationProvider(path)),
-            ImmutableArray<byte> bytes => AssemblyMetadata.CreateFromImage(bytes)
-                .GetReference(createDocumentationProvider(), filePath: assemblyName + ".dll", display: assemblyName + ".dll"),
-        };
+        Debug.Assert(source.Documentation is null);
+
+        source.EnsureDllFormat(WebcilUtil.Instance);
+
+#pragma warning disable CA2000 // Dispose objects before losing scope - ownership transferred to the reference
+        var metadata = AssemblyMetadata.CreateFromByteArraySource(source.Data.Bytes);
+#pragma warning restore CA2000
+
+        var assemblyPath = source.Data.Bytes.TryGetFilePath();
+
+        return metadata.GetReference(
+            documentation: createDocumentationProvider(assemblyPath),
+            filePath: assemblyPath ?? source.FileName,
+            display: source.FileName);
 
         DocumentationProvider? createDocumentationProvider(string? assemblyPath = null)
         {
@@ -187,7 +185,7 @@ internal static class RefAssemblyMetadata
 public readonly struct RefAssemblyList
 {
     public required ImmutableArray<PortableExecutableReference> Metadata { get; init; }
-    public required ImmutableArray<RefAssembly> Assemblies { get; init; }
+    public required ImmutableArray<AssemblyRecipe> Assemblies { get; init; }
 
     public RefAssemblyList AddDiscardingDuplicates(RefAssemblyList another)
     {

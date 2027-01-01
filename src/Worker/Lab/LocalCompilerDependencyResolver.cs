@@ -81,24 +81,13 @@ internal sealed class LocalCompilerDependencyResolver(IFileSystem fileSystem) : 
             assemblyFiles.Add(assemblyFile);
         }
 
-        var assemblies = await assemblyFiles.SelectAsArrayAsync(async file =>
+        var assemblies = await assemblyFiles.SelectAsArrayAsync(async file => new AssemblyRecipe
         {
-            return await file.GetPathOrDataAsync() switch
-            {
-                string path => new LoadedAssembly
-                {
-                    Data = default,
-                    Name = Path.GetFileNameWithoutExtension(path),
-                    DiskPath = path,
-                    Format = AssemblyDataFormat.Dll,
-                },
-                ImmutableArray<byte> data => new LoadedAssembly
-                {
-                    Data = data,
-                    Name = Path.GetFileNameWithoutExtension(file.FullName),
-                    Format = AssemblyDataFormat.Dll,
-                },
-            };
+            Name = Path.GetFileNameWithoutExtension(file.FullName),
+            FileName = file.FullName,
+            Data = new(await file.GetBytesAsync(), AssemblyDataFormat.Dll),
+            Source = "local",
+            LoadForExecution = false,
         });
 
         var packageInfo = ReadInfo(assemblies[0], configuration);
@@ -122,11 +111,9 @@ internal sealed class LocalCompilerDependencyResolver(IFileSystem fileSystem) : 
         };
     }
 
-    private static PackageDependencyInfo ReadInfo(LoadedAssembly assembly, BuildConfiguration configuration)
+    private static PackageDependencyInfo ReadInfo(AssemblyRecipe assembly, BuildConfiguration configuration)
     {
-        using var peReader = assembly.Data.IsDefault
-            ? new PEReader(File.OpenRead(assembly.DiskPath))
-            : new PEReader(assembly.Data);
+        using var peReader = PEReader.FromAssemblyRecipe(assembly);
         var metadata = peReader.GetMetadataReader();
         var definition = metadata.GetAssemblyDefinition();
         var version = definition.Version.ToString();

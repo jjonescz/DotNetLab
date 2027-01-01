@@ -1856,18 +1856,18 @@ public sealed class LanguageServiceTests
     public async Task Hover_Documentation()
     {
         var consoleReference = RefAssemblies.All.Single(static a => a.Name == "System.Console");
-        consoleReference.Documentation.IsDefault.Should().BeTrue();
-        consoleReference.DocumentationResourceName.Should().Be("doc:System.Console");
-        Assert.AreSame(typeof(SharedSystemDocumentation).Assembly, consoleReference.DocumentationResourceAssembly);
+        var doc = consoleReference.Documentation!.Value.Value.Should().BeOfType<EmbeddedResource>().Subject;
+        doc.Name.Should().Be("doc:System.Console");
+        Assert.AreSame(typeof(SharedSystemDocumentation).Assembly, doc.Assembly);
         Assert.AreSame(
             typeof(SharedSystemDocumentation).Assembly,
-            RefAssemblies.All.Single(static a => a.Name == "System.Diagnostics.EventLog").DocumentationResourceAssembly);
+            RefAssemblies.All.Single(static a => a.Name == "System.Diagnostics.EventLog").Documentation?.Value.Value.As<EmbeddedResource>().Assembly);
         Assert.AreSame(
             typeof(SharedMicrosoftDocumentation).Assembly,
-            RefAssemblies.All.Single(static a => a.Name == "Microsoft.CSharp").DocumentationResourceAssembly);
+            RefAssemblies.All.Single(static a => a.Name == "Microsoft.CSharp").Documentation?.Value.Value.As<EmbeddedResource>().Assembly);
         Assert.AreSame(
             typeof(SharedMicrosoftDocumentation).Assembly,
-            RefAssemblies.All.Single(static a => a.Name == "Microsoft.VisualBasic.Core").DocumentationResourceAssembly);
+            RefAssemblies.All.Single(static a => a.Name == "Microsoft.VisualBasic.Core").Documentation?.Value.Value.As<EmbeddedResource>().Assembly);
 
         var services = WorkerServices.CreateTest(TestContext);
         var compiler = services.GetRequiredService<CompilerProxy>();

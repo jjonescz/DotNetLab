@@ -23,6 +23,6 @@ public readonly record struct NuGetDependency
 public readonly struct NuGetResults
 {
     public required IReadOnlyDictionary<NuGetDependency, IReadOnlyList<string>> Errors { get; init; }
-    public required ImmutableArray<RefAssembly> Assemblies { get; init; }
-    public required ImmutableArray<RefAssembly> Analyzers { get; init; }
+    public required ImmutableArray<AssemblyRecipe> Assemblies { get; init; }
+    public required ImmutableArray<AssemblyRecipe> Analyzers { get; init; }
 }

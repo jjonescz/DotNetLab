@@ -1,6 +1,7 @@
 using System.Collections;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -24,12 +25,28 @@ public static partial class Util
     private static readonly AsyncLock ConsoleCaptureLock = new();
     private static readonly Lock ConsoleCaptureStateLock = new();
     private static List<string>? consoleCaptureDeferredLines;
+    private static string? currentTargetFramework;
 
     extension(AsyncEnumerable)
     {
         public static IAsyncEnumerable<T> Create<T>(T item)
         {
             return AsyncEnumerable.Repeat(item, 1);
+        }
+    }
+
+    extension(AssemblyLoadContext alc)
+    {
+        public Assembly LoadFromByteArraySource(ByteArraySource source)
+        {
+            if (source.TryGetFilePath() is { } filePath)
+            {
+                return alc.LoadFromAssemblyPath(filePath);
+            }
+
+            var stream = source.OpenRead(out var shouldDispose);
+            using var _ = shouldDispose ? stream : null;
+            return alc.LoadFromStream(stream);
         }
     }
 
@@ -206,6 +223,27 @@ public static partial class Util
         public Regex.ValueSplitEnumerator SplitByWhitespace(int count)
         {
             return Whitespace.EnumerateSplits(span, count);
+        }
+    }
+
+    extension(RuntimeInformation)
+    {
+        /// <returns>
+        /// TFM like <c>net10.0</c>.
+        /// </returns>
+        public static string CurrentTargetFramework
+        {
+            get
+            {
+                return currentTargetFramework ??= compute();
+
+                static string compute()
+                {
+                    var parts = RuntimeInformation.FrameworkDescription.Split(' ', 2);
+                    var versions = parts[1].Split('.');
+                    return $"net{versions[0]}.{versions[1]}";
+                }
+            }
         }
     }
 
@@ -533,6 +571,19 @@ public static partial class Util
             results.Add(await selector(item));
         }
         return results.DrainToImmutable();
+    }
+
+    public static ImmutableArray<TResult> SelectManyAsArray<T, TResult>(this IEnumerable<T> source, Func<T, ImmutableArray<TResult>> selector)
+    {
+        var results = ImmutableArray.CreateBuilder<TResult>();
+        foreach (var item in source)
+        {
+            foreach (var subitem in selector(item))
+            {
+                results.Add(subitem);
+            }
+        }
+        return results.ToImmutable();
     }
 
     public static Func<Task<T>> Memoize<T>(this Func<Task<T>> loader)

@@ -59,6 +59,7 @@ file sealed class WebAssemblyWorkerConfigurer : IWorkerConfigurer
         services.AddScoped<IFileSystem, WebFileSystem>();
         services.AddSingleton(commandOptions);
         services.AddScoped<ICommandExecutor, WebCommandExecutor>();
+        services.AddTransient<WebCommandExecution>();
     }
 
     public IEnumerable<string> GetWorkerArguments() => commandOptions.ToWorkerArguments();
@@ -85,8 +86,8 @@ file sealed class WebAssemblyCompilerOutputPlugin : ICompilerOutputPlugin
             outputDisclaimer = OutputDisclaimer.None;
             language = null;
             return $"""
-                JIT disassembler is not available on this platform.
-                Please use a native app instead ({App.NativeAppsLink}).
+                Live JIT disassembler is not available on this platform.
+                Please choose another JIT tool or use a native app ({App.NativeAppsLink}).
 
                 """;
         }

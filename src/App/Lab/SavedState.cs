@@ -345,6 +345,9 @@ internal sealed record SavedState
     [ProtoMember(16)]
     public bool FullIl { get; init; }
 
+    [ProtoMember(26)]
+    public AsmDisassembler AsmDisassembler { get; init; }
+
     [ProtoMember(15)]
     public bool ExcludeSingleFileNameInDiagnostics { get; init; }
 
@@ -453,6 +456,7 @@ internal sealed record SavedState
             DecodeCustomAttributeBlobs = DecodeCustomAttributeBlobs,
             ShowSequencePoints = ShowSequencePoints,
             FullIl = FullIl,
+            AsmDisassembler = AsmDisassembler,
             ExcludeSingleFileNameInDiagnostics = ExcludeSingleFileNameInDiagnostics,
             IncludeHiddenDiagnostics = IncludeHiddenDiagnostics,
             RoslynTestDiagnosticFormat = RoslynTestDiagnosticFormat,
@@ -472,6 +476,7 @@ internal sealed record SavedState
             DecodeCustomAttributeBlobs = preferences.DecodeCustomAttributeBlobs,
             ShowSequencePoints = preferences.ShowSequencePoints,
             FullIl = preferences.FullIl,
+            AsmDisassembler = preferences.AsmDisassembler,
             ExcludeSingleFileNameInDiagnostics = preferences.ExcludeSingleFileNameInDiagnostics,
             IncludeHiddenDiagnostics = preferences.IncludeHiddenDiagnostics,
             RoslynTestDiagnosticFormat = preferences.RoslynTestDiagnosticFormat,
