@@ -678,11 +678,12 @@
         await RegisterSquigglyHintActionAsync();
         dotNetObjectReference = DotNetObjectReference.Create(this);
         unregisterEventListeners = await (await moduleTask.Value).InvokeAsync<Action>("registerEventListeners", dotNetObjectReference);
-        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", inputEditor.Id);
-        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", outputEditor.Id);
 
         cursorSynchronizer = new CursorSynchronizer(CursorSynchronizerServices, inputEditor, outputEditor);
         await cursorSynchronizer.InitAsync();
+
+        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", inputEditor.Id);
+        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", outputEditor.Id);
 
         await LoadStateFromUrlAsync();
 
