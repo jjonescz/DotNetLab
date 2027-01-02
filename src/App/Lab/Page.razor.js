@@ -496,8 +496,13 @@ export function enableMobileTextSelection(editorId) {
             stopEvent(event);
             return;
         }
+        const editor = gesture?.active ? getEditor() : null;
         clearGesture();
         stopSelectionDrag();
+        if (editor) {
+            stopEvent(event);
+            editor.focus();
+        }
     };
 
     const onTouchCancel = (/** @type {TouchEvent} */ event) => {
