@@ -23,6 +23,12 @@
     <CreateHardLinksForPublishFilesIfPossible>true</CreateHardLinksForPublishFilesIfPossible>
 
     <!--
+      Our `.vscode/tasks.json` override `ArtifactsPath` to a subfolder of the `artifacts/` folder,
+      which is what `dotnet watch` would ignore by default, so this ensures that other artifacts are ignored too.
+    -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildThisFileDirectory)artifacts/**</DefaultItemExcludes>
+
+    <!--
       Needed to get diagnostics inside XML doc comments.
     -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

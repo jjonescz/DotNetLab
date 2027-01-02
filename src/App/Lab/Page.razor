@@ -675,12 +675,16 @@
         await DefineMonacoThemeAsync();
         await RegisterWordWrapActionAsync();
         await RegisterFormatActionAsync();
+        await RegisterSelectAllActionAsync();
         await RegisterSquigglyHintActionAsync();
         dotNetObjectReference = DotNetObjectReference.Create(this);
         unregisterEventListeners = await (await moduleTask.Value).InvokeAsync<Action>("registerEventListeners", dotNetObjectReference);
 
         cursorSynchronizer = new CursorSynchronizer(CursorSynchronizerServices, inputEditor, outputEditor);
         await cursorSynchronizer.InitAsync();
+
+        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", inputEditor.Id);
+        await (await moduleTask.Value).InvokeVoidAsync("enableMobileTextSelection", outputEditor.Id);
 
         await LoadStateFromUrlAsync();
 
@@ -1015,6 +1019,20 @@
             ContextMenuGroupId = "1_modification",
             Keybindings = [(int)KeyMod.CtrlCmd | (int)BlazorMonaco.KeyCode.KeyI],
             Run = _ => InvokeAsync(FormatCurrentFileAsync),
+        };
+        await inputEditor.AddAction(action);
+        await outputEditor.AddAction(action);
+    }
+
+    private async Task RegisterSelectAllActionAsync()
+    {
+        var action = new ActionDescriptor
+        {
+            Id = "select-all",
+            Label = "Select All",
+            ContextMenuGroupId = "9_cutcopypaste",
+            ContextMenuOrder = 0,
+            Run = editor => InvokeAsync(() => editor.Trigger("contextmenu", "editor.action.selectAll")),
         };
         await inputEditor.AddAction(action);
         await outputEditor.AddAction(action);

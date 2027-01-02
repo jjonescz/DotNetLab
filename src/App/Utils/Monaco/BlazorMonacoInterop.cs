@@ -12,8 +12,6 @@ using CursorPositionCallback = Func<int, Task>;
 /// </remarks>
 public sealed partial class BlazorMonacoInterop : IAsyncDisposable
 {
-    private const string moduleName = nameof(BlazorMonacoInterop);
-
     private readonly Lazy<Task<IJSObjectReference>> initialize;
 
     public BlazorMonacoInterop(IJSRuntime jsRuntime)

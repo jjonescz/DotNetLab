@@ -63,7 +63,7 @@ body {
 
     #blazor-error-ui .dismiss {
         cursor: pointer;
-        position: absolute;
+        position: fixed;
         right: 0.75rem;
         top: 0.5rem;
     }
@@ -123,9 +123,54 @@ code {
     See https://github.com/microsoft/monaco-editor/issues/3512.
 */
 .monaco-editor-container {
+    position: relative;
     width: 99%;
     height: 99%;
 }
+
+.mobile-selection-handle {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    height: 48px;
+    padding: 0;
+    position: fixed;
+    touch-action: none;
+    transform: translateX(-50%);
+    width: 40px;
+    z-index: 3000;
+}
+
+    .mobile-selection-handle::before,
+    .mobile-selection-handle::after {
+        background: var(--vscode-focusBorder, #0078d4);
+        content: "";
+        left: 50%;
+        pointer-events: none;
+        position: absolute;
+    }
+
+    .mobile-selection-handle::before {
+        height: 12px;
+        top: 0;
+        transform: translateX(-50%);
+        width: 2px;
+    }
+
+    .mobile-selection-handle::after {
+        border-radius: 50%;
+        height: 14px;
+        top: 10px;
+        width: 14px;
+    }
+
+    .mobile-selection-handle-start::after {
+        left: calc(50% - 14px);
+    }
+
+    .mobile-selection-handle-end::after {
+        left: 50%;
+    }
 
 .no-squiggly-hint .monaco-editor .squiggly-hint {
     background: none;
