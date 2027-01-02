@@ -121,6 +121,173 @@ export function restoreMonacoEditorViewState(editorId, state) {
     blazorMonaco.editor.getEditor(editorId)?.restoreViewState(state);
 }
 
+const mobileTextSelectionDisposables = new Map();
+
+export function enableMobileTextSelection(editorId) {
+    mobileTextSelectionDisposables.get(editorId)?.();
+    mobileTextSelectionDisposables.delete(editorId);
+
+    const root = document.getElementById(editorId);
+    if (!root) {
+        console.warn(`enableMobileTextSelection: could not find editor container #${editorId}`);
+        return;
+    }
+
+    const getEditor = () => blazorMonaco.editor.getEditor(editorId);
+    const longPressDelay = 500;
+    const movementTolerance = 8;
+    let gesture = null;
+
+    const clearGesture = () => {
+        if (gesture) {
+            clearTimeout(gesture.timer);
+        }
+        gesture = null;
+    };
+
+    const getPositionAtTouch = (editor, touch) =>
+        editor.getTargetAtClientPoint(touch.clientX, touch.clientY)?.position;
+
+    const getTrackedTouch = (touches, identifier) =>
+        Array.from(touches).find((touch) => touch.identifier === identifier);
+
+    const stopEvent = (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    };
+
+    const startSelection = () => {
+        if (!gesture) {
+            return;
+        }
+
+        const editor = getEditor();
+        const model = editor?.getModel();
+        if (!editor || !model) {
+            clearGesture();
+            return;
+        }
+
+        gesture.active = true;
+        gesture.word = model.getWordAtPosition(gesture.anchor);
+        const word = gesture.word;
+        editor.setSelection(word
+            ? {
+                startLineNumber: gesture.anchor.lineNumber,
+                startColumn: word.startColumn,
+                endLineNumber: gesture.anchor.lineNumber,
+                endColumn: word.endColumn,
+            }
+            : {
+                startLineNumber: gesture.anchor.lineNumber,
+                startColumn: gesture.anchor.column,
+                endLineNumber: gesture.anchor.lineNumber,
+                endColumn: gesture.anchor.column,
+            });
+    };
+
+    const onTouchStart = (/** @type {TouchEvent} */ event) => {
+        clearGesture();
+
+        const lines = root.querySelector('.view-lines');
+        if (event.touches.length !== 1 ||
+            !(event.target instanceof Node) ||
+            !lines?.contains(event.target)) {
+            return;
+        }
+
+        const editor = getEditor();
+        if (!editor) {
+            return;
+        }
+
+        const touch = event.touches[0];
+        const anchor = getPositionAtTouch(editor, touch);
+        if (!anchor) {
+            return;
+        }
+
+        gesture = {
+            active: false,
+            anchor,
+            identifier: touch.identifier,
+            timer: 0,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            word: null,
+        };
+        gesture.timer = setTimeout(startSelection, longPressDelay);
+    };
+
+    const onTouchMove = (/** @type {TouchEvent} */ event) => {
+        if (!gesture) {
+            return;
+        }
+
+        const touch = getTrackedTouch(event.touches, gesture.identifier);
+        if (!touch) {
+            clearGesture();
+            return;
+        }
+
+        if (!gesture.active) {
+            const distance = Math.hypot(
+                touch.clientX - gesture.startX,
+                touch.clientY - gesture.startY);
+            if (distance > movementTolerance) {
+                clearGesture();
+            }
+            return;
+        }
+
+        stopEvent(event);
+
+        const editor = getEditor();
+        const model = editor?.getModel();
+        if (!editor || !model) {
+            return;
+        }
+
+        const end = getPositionAtTouch(editor, touch);
+        if (!end) {
+            return;
+        }
+
+        const word = gesture.word;
+        const backwards = model.getOffsetAt(end) < model.getOffsetAt(gesture.anchor);
+        const start = backwards
+            ? end
+            : { lineNumber: gesture.anchor.lineNumber, column: word?.startColumn ?? gesture.anchor.column };
+        const finish = backwards
+            ? { lineNumber: gesture.anchor.lineNumber, column: word?.endColumn ?? gesture.anchor.column }
+            : end;
+
+        editor.setSelection({
+            startLineNumber: start.lineNumber,
+            startColumn: start.column,
+            endLineNumber: finish.lineNumber,
+            endColumn: finish.column,
+        });
+    };
+
+    const onTouchEnd = () => {
+        clearGesture();
+    };
+
+    root.addEventListener('touchstart', onTouchStart, { capture: true, passive: false });
+    root.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+    root.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
+    root.addEventListener('touchcancel', clearGesture, { capture: true, passive: true });
+
+    mobileTextSelectionDisposables.set(editorId, () => {
+        clearGesture();
+        root.removeEventListener('touchstart', onTouchStart, true);
+        root.removeEventListener('touchmove', onTouchMove, true);
+        root.removeEventListener('touchend', onTouchEnd, true);
+        root.removeEventListener('touchcancel', clearGesture, true);
+    });
+}
+
 /** @type {Map<string, MutationObserver[]>} */
 const virtualKeyboardObservers = new Map();
 
@@ -183,6 +350,11 @@ export function setVirtualKeyboardDisabled(editorId, disabled) {
 }
 
 export function dispose() {
+    for (const disposable of mobileTextSelectionDisposables.values()) {
+        disposable();
+    }
+    mobileTextSelectionDisposables.clear();
+
     for (const observers of virtualKeyboardObservers.values()) {
         observers.forEach((o) => o.disconnect());
     }
